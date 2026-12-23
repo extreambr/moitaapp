@@ -1,0 +1,9 @@
+node_modules/
+.env
+dados/
+*.jks
+android/.gradle/
+android/app/build/
+android/app/src/main/assets/
+server/public/app/pdf/
+saida/
