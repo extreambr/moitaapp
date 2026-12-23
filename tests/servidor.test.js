@@ -73,6 +73,15 @@ test('pintura não é balão; legenda chapada sobre pintura é', () => { // caso
   for (const [x, y, w, h] of L) { const b = acharBalao(d, x + w / 2, y + h / 2); assert.ok(b && Math.abs(b.w - w) < 12 && Math.abs(b.h - h) < 12, `legenda ${x},${y}`); }
   for (let y = 12; y < 1100; y += 41) for (let x = 12; x < 733; x += 41) if (!dentro(x, y)) assert.ok(!acharBalao(d, x, y), `falso balão em ${x},${y}`);
 });
+test('balões emendados e com ponta comprida: abre só o tocado', () => { // caso real relatado
+  const c = createCanvas(733, 1100), g = c.getContext('2d'), f = g.createLinearGradient(0, 0, 733, 1100); f.addColorStop(0, '#16404f'); f.addColorStop(1, '#6fb7c4'); g.fillStyle = f; g.fillRect(0, 0, 733, 1100);
+  const B = [[450, 200, 125, 65], [440, 335, 125, 80], [320, 455, 65, 42]];
+  const forma = () => { g.beginPath(); for (const [x, y, a, b] of B) { g.moveTo(x + a, y); g.ellipse(x, y, a, b, 0, 0, 7); } g.moveTo(262, 440); g.lineTo(20, 410); g.lineTo(262, 462); g.closePath(); };
+  forma(); g.strokeStyle = '#000'; g.lineWidth = 5; g.stroke(); g.fillStyle = '#fff'; forma(); g.fill();
+  g.fillStyle = '#111'; for (const [x, y, a] of B) for (let l = -1; l <= 1; l++) for (let i = 0; i < a / 6; i++) g.fillRect(x - a * 0.65 + i * 8, y + l * 16 - 5, 5, 10);
+  const d = g.getImageData(0, 0, 733, 1100);
+  for (const [x, y, a, b] of B) { const r = acharBalao(d, x, y + 7); assert.ok(r, `não achou ${x},${y}`); assert.ok(Math.abs(r.w - 2 * a) < 45 && Math.abs(r.h - 2 * b) < 40, `${r.w}x${r.h} esperado ${2 * a}x${2 * b}`); }
+});
 test('balão preto com letra branca', () => {
   const c = createCanvas(700, 1000), g = c.getContext('2d'); g.fillStyle = '#c33'; g.fillRect(0, 0, 700, 1000);
   g.fillStyle = '#000'; g.beginPath(); g.ellipse(350, 300, 130, 70, 0, 0, 7); g.fill();

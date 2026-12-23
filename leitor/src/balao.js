@@ -39,7 +39,7 @@ function tentarCor({ data, width: w, height: h }, m, T, px, py, x0, x1, y0, y1) 
     for (let t = 0; t < 8; t++) { // o miolo de um "a" ou "o" também tem a cor do fundo: pula e tenta o vizinho
       const s = semente(livre, w, px, py, x0, x1, y0, y1);
       if (s < 0) break;
-      const cont = { n: 0 }; reg = espalhar(livre, w, h, s, N * 0.22, cont);
+      const cont = { n: 0 }; reg = espalhar(livre, w, h, s, N * 0.4, cont);
       if (!reg || cont.n > N * 0.0006) break;
       if (livre === base && r === 0 && t === 0) livre = base.slice();
       for (let y = Math.max(0, y0 - 40); y <= Math.min(h - 1, y1 + 40); y++) for (let x = Math.max(0, x0 - 40); x <= Math.min(w - 1, x1 + 40); x++) if (reg[y * w + x]) livre[y * w + x] = 0;
@@ -97,14 +97,14 @@ function recuperar(reg, base, w, h, r) {
   }
 }
 function conferir(reg, w, h, px, py, data, soLegenda) {
-  let x0 = w, x1 = -1, y0 = h, y1 = -1, area = 0;
+  let x0 = w, x1 = -1, y0 = h, y1 = -1;
   for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) if (reg[i]) {
-    area++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
   }
   const bw = x1 - x0 + 3, bh = y1 - y0 + 3; // uma borda vazia em volta
-  if (bw < w * 0.03 || bh < h * 0.01 || bw > w * 0.9 || bh > h * 0.6) return bw > w * 0.5 ? 'forma' : null;
-  // 0 = desconhecido, 1 = balão, 2 = fora; o que sobrar em 0 são buracos (letras)
-  const c = new Uint8Array(bw * bh);
+  if (bw < w * 0.03 || bh < h * 0.01) return null;
+  // 0 = desconhecido, 1 = balão, 2 = fora; o que sobrar em 0 são buracos (letras), que viram 3
+  let c = new Uint8Array(bw * bh);
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (reg[y * w + x]) c[(y - y0 + 1) * bw + x - x0 + 1] = 1;
   let caixa; const furos = [];
   const preencher = (s, v) => {
@@ -120,37 +120,100 @@ function conferir(reg, w, h, px, py, data, soLegenda) {
     return n;
   };
   preencher(0, 2);
-  let letras = 0, tinta = 0, maior = 0;
-  for (let i = 0; i < c.length; i++) if (c[i] === 0) { const n = preencher(i, 3); tinta += n; if (n > 3) { letras++; furos.push(caixa); } if (n > maior) maior = n; }
-  const cheia = area + tinta, pag = w * h;
+  for (let i = 0; i < c.length; i++) if (c[i] === 0) { const n = preencher(i, 3); furos.push([...caixa, n]); }
+  const tx = px - x0 + 1, ty = py - y0 + 1; // o toque precisa ter sido dentro
+  if (tx < 0 || ty < 0 || tx >= bw || ty >= bh || c[ty * bw + tx] === 2) return null;
+
+  // fica só com o balão tocado: tira pontas compridas e separa os que estão emendados
+  const parte = separar(c, bw, bh, ty * bw + tx, furos);
+  for (let i = 0; i < c.length; i++) if (!parte[i]) c[i] = 2;
+  let area = 0, tinta = 0, a0 = bw, a1 = -1, b0 = bh, b1 = -1;
+  for (let y = 0, i = 0; y < bh; y++) for (let x = 0; x < bw; x++, i++) if (c[i] !== 2) {
+    if (c[i] === 1) area++; else tinta++;
+    if (x < a0) a0 = x; if (x > a1) a1 = x; if (y < b0) b0 = y; if (y > b1) b1 = y;
+  }
+  const cw = a1 - a0 + 3, ch = b1 - b0 + 3, cheia = area + tinta, pag = w * h;
+  const meus = furos.filter((f) => parte[(((f[1] + f[3]) / 2) | 0) * bw + (((f[0] + f[2]) / 2) | 0)]), letras = meus.filter((f) => f[4] > 3);
+  if (cw < w * 0.03 || ch < h * 0.01 || cw > w * 0.92 || ch > h * 0.6) return cw > w * 0.5 ? 'forma' : null;
   if (cheia < pag * 0.0012 || cheia > pag * 0.25) return null;
-  if (soLegenda && cheia / ((bw - 2) * (bh - 2)) < 0.88) return null; // tolerância fina: só caixa de legenda
-  if (cheia / (bw * bh) < 0.4) return 'forma';                      // recortado demais para ser balão
-  if (letras < 2 || tinta < cheia * 0.02 || tinta > cheia * 0.62) return null; // sem texto dentro
-  if (!temEscrita(furos)) return null; // olhos e boca não são texto
-  if (maior > cheia * 0.3) return null;                           // um desenho dentro, não letras
-  if (!corLisa(reg, w, x0, x1, y0, y1, data)) return null;        // pintura, pele, céu: balão tem cor chapada
+  if (soLegenda && cheia / ((cw - 2) * (ch - 2)) < 0.88) return null; // tolerância fina: só caixa de legenda
+  if (cheia / (cw * ch) < 0.4) return 'forma';                    // recortado demais para ser balão
+  if (letras.length < 2 || tinta < cheia * 0.02 || tinta > cheia * 0.62) return null; // sem texto dentro
+  if (!temEscrita(letras)) return null;                           // olhos e boca não são texto
+  if (Math.max(...meus.map((f) => f[4])) > cheia * 0.14) return null; // um desenho ou uma legenda inteira dentro, não letras
+  const meu = new Uint8Array(w * h);
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) if (c[y * bw + x] === 1) meu[(y + y0 - 1) * w + x + x0 - 1] = 1;
+  if (!corLisa(meu, w, a0 + x0 - 1, a1 + x0 - 1, b0 + y0 - 1, b1 + y0 - 1, data)) return null; // pintura, pele, céu: balão tem cor chapada
   if (cheia / areaConvexa(c, bw, bh) < 0.78) return null;         // contorno irregular: é pedaço de desenho
   if (!tintaForte(c, bw, bh, x0 - 1, y0 - 1, w, reg, data)) return null;
-  const tx = px - x0 + 1, ty = py - y0 + 1;                       // o toque precisa ter sido dentro
-  if (tx < 0 || ty < 0 || tx >= bw || ty >= bh || c[ty * bw + tx] === 2) return null;
-  for (let i = 0; i < c.length; i++) c[i] = c[i] === 2 ? 0 : 1;
-  const tb = furos.reduce((t, f) => [Math.min(t[0], f[0]), Math.min(t[1], f[1]), Math.max(t[2], f[2]), Math.max(t[3], f[3])], [bw, bh, 0, 0]);
-  const texto = { x: tb[0], y: tb[1], w: tb[2] - tb[0] + 1, h: tb[3] - tb[1] + 1 }; // relativo à caixa do balão
-  return { x: x0 - 1, y: y0 - 1, w: bw, h: bh, mascara: c, texto };
+
+  const mascara = new Uint8Array(cw * ch);
+  for (let y = b0; y <= b1; y++) for (let x = a0; x <= a1; x++) if (c[y * bw + x] !== 2) mascara[(y - b0 + 1) * cw + x - a0 + 1] = 1;
+  const tb = letras.reduce((t, f) => [Math.min(t[0], f[0]), Math.min(t[1], f[1]), Math.max(t[2], f[2]), Math.max(t[3], f[3])], [bw, bh, 0, 0]);
+  const texto = { x: tb[0] - a0 + 1, y: tb[1] - b0 + 1, w: tb[2] - tb[0] + 1, h: tb[3] - tb[1] + 1 }; // relativo à caixa do balão
+  return { x: x0 + a0 - 2, y: y0 + b0 - 2, w: cw, h: ch, mascara, texto };
+}
+
+// Mede a distância de cada ponto até o contorno. Balão é um "morro" largo; ponta é uma crista baixa;
+// dois balões emendados são dois morros com um vale (o pescoço) no meio.
+function separar(c, bw, bh, toque, furos) {
+  const N = bw * bh, D = new Uint16Array(N); // distância x3 (aproximação 3-4)
+  for (let i = 0; i < N; i++) D[i] = c[i] === 2 ? 0 : 60000;
+  for (let i = bw + 1; i < N; i++) if (D[i]) D[i] = Math.min(D[i], D[i - 1] + 3, D[i - bw] + 3, D[i - bw - 1] + 4, D[i - bw + 1] + 4);
+  for (let i = N - bw - 2; i >= 0; i--) if (D[i]) D[i] = Math.min(D[i], D[i + 1] + 3, D[i + bw] + 3, D[i + bw + 1] + 4, D[i + bw - 1] + 4);
+  let max = 0; for (let i = 0; i < N; i++) if (D[i] > max) max = D[i];
+  const baldes = Array.from({ length: max + 1 }, () => []); for (let i = 0; i < N; i++) if (D[i]) baldes[D[i]].push(i);
+  const dono = new Int32Array(N).fill(-1), pai = [], pico = [];
+  const raiz = (a) => { while (pai[a] !== a) a = pai[a] = pai[pai[a]]; return a; };
+  const unir = (a, b) => { a = raiz(a); b = raiz(b); if (a === b) return; if (pico[a] < pico[b]) [a, b] = [b, a]; pai[b] = a; };
+  for (let d = max; d > 0; d--) {
+    let fila = baldes[d]; // do vizinho já marcado para fora; quem sobra sem vizinho é um morro novo
+    while (fila.length) {
+      const resto = []; let andou = false;
+      for (const i of fila) {
+        const viz = []; for (const k of [i - 1, i + 1, i - bw, i + bw]) if (dono[k] >= 0) { const r = raiz(dono[k]); if (!viz.includes(r)) viz.push(r); }
+        if (!viz.length) { resto.push(i); continue; }
+        andou = true; dono[i] = viz[0];
+        for (let a = 0; a < viz.length; a++) for (let b = a + 1; b < viz.length; b++) {
+          const m = Math.min(pico[raiz(viz[a])], pico[raiz(viz[b])]);
+          if (m < 24 || m < max * 0.2 || d > m * 0.8) unir(viz[a], viz[b]);
+        }
+      }
+      if (!andou) { const i = resto.pop(); dono[i] = pai.length; pai.push(pai.length); pico.push(d); }
+      fila = resto;
+    }
+  }
+  // uma linha de texto não pode ficar metade em cada balão
+  const de = (f) => { const k = dono[(((f[1] + f[3]) / 2) | 0) * bw + (((f[0] + f[2]) / 2) | 0)]; return k < 0 ? -1 : raiz(k); };
+  for (const l of linhasDe(furos.filter((f) => f[4] > 3))) {
+    const q = new Map(); for (const f of l.membros) { const r = de(f); if (r >= 0) q.set(r, (q.get(r) || 0) + 1); }
+    const fortes = [...q].filter(([, n]) => n >= 2).map(([r]) => r); for (let k = 1; k < fortes.length; k++) unir(fortes[0], fortes[k]);
+  }
+  const eu = raiz(dono[toque]), corte = pico[eu] * 0.22, perto = new Uint8Array(N); let p = [];
+  for (let i = 0; i < N; i++) if (dono[i] >= 0 && raiz(dono[i]) === eu && D[i] > corte) { perto[i] = 1; p.push(i); }
+  for (let v = Math.ceil((corte / 3) * 1.25); v > 0; v--) { // devolve a beirada; ponta mais comprida que isso fica de fora
+    const novo = [];
+    for (const i of p) for (const k of [i - 1, i + 1, i - bw, i + bw]) if (!perto[k] && dono[k] >= 0 && raiz(dono[k]) === eu) { perto[k] = 1; novo.push(k); }
+    p = novo;
+  }
+  if (!perto[toque]) for (let i = 0; i < N; i++) if (dono[i] >= 0 && raiz(dono[i]) === eu) perto[i] = 1; // tocou na ponta
+  return perto;
 }
 
 // Letras andam em fila, coladas umas nas outras; olhos, bochechas e janelas não.
-function temEscrita(furos) {
+function linhasDe(furos) {
   const f = furos.map((b) => [...b]).sort((a, b) => a[0] - b[0]), linhas = [];
   for (const b of f) {
     const alt = b[3] - b[1] + 1;
     const l = linhas.find((q) => { const ql = q.ult, qa = ql[3] - ql[1] + 1, m = Math.max(alt, qa);
       return b[0] - q.x1 < m * 0.55 && Math.min(b[3], ql[3]) - Math.max(b[1], ql[1]) + 1 > Math.min(alt, qa) * 0.4; });
-    if (l) { l.n++; l.x1 = Math.max(l.x1, b[2]); l.alt = Math.max(l.alt, alt); l.ult = b; }
-    else linhas.push({ n: 1, x0: b[0], x1: b[2], alt, ult: b });
+    if (l) { l.n++; l.membros.push(b); l.x1 = Math.max(l.x1, b[2]); l.alt = Math.max(l.alt, alt); l.ult = b; }
+    else linhas.push({ membros: [b], n: 1, x0: b[0], x1: b[2], alt, ult: b });
   }
-  const boas = linhas.filter((l) => l.x1 - l.x0 + 1 > l.alt * 1.3);
+  return linhas;
+}
+function temEscrita(furos) {
+  const boas = linhasDe(furos).filter((l) => l.x1 - l.x0 + 1 > l.alt * 1.3);
   return boas.some((l) => l.n >= 2) || boas.length >= 2;
 }
 
