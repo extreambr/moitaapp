@@ -11,7 +11,7 @@ const chave = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').
 const noApp = Boolean(window.AppAndroid);
 
 let livros = [], prateleiras = [], catalogo = { prateleiras: [] }, erroRede = '';
-let conf = { interna: true, externa: true, servidor: '', balao: true, quadro: true, direitaEsquerda: false };
+let conf = { interna: true, externa: true, balao: true, quadro: true, direitaEsquerda: false };
 const capas = new Map(); // id -> objectURL
 
 /* ---------- utilidades ---------- */
@@ -19,7 +19,7 @@ let tT;
 function toast(t, fixo) { $('toast').textContent = t; clearTimeout(tT); if (!fixo) tT = setTimeout(() => { $('toast').textContent = ''; }, 4000); }
 const tentar = async (f) => { try { return await f(); } catch (e) { console.error(e); toast(e.message || 'Algo deu errado'); } };
 const salvarConf = () => B.gravarConfig('ajustes', conf);
-const servidor = () => (conf.servidor || window.GIBITECA?.servidor || (noApp ? '' : new URL('..', document.baseURI).href)).replace(/\/+$/, '');
+const servidor = () => (noApp ? window.GIBITECA?.servidor || '' : new URL('..', document.baseURI).href).replace(/\/+$/, ''); // fonte única, definida em config.js
 function limparTitulo(nome) {
   let t = nome.replace(/\.(cbr|cbz|pdf|rar|zip)$/i, '').replace(/\[[^\]]*\]|\{[^}]*\}/g, ' ').replace(/(^|[\s_(-])@\w+/g, '$1').replace(/_/g, ' ');
   if (!/\s/.test(t.trim())) t = t.replace(/[.+]/g, ' ');
@@ -44,7 +44,6 @@ function capaDe(o) {
 async function sincronizar() {
   const s = servidor(); erroRede = '';
   if (window.GIBITECA?.demo) { catalogo = window.GIBITECA.demo; return; }
-  if (!s) { erroRede = 'sem-endereco'; return; }
   try {
     const r = await fetch(`${s}/api/catalogo`, { signal: AbortSignal.timeout?.(12000) });
     if (!r.ok) throw new Error();
@@ -93,8 +92,7 @@ function desenhar() {
   const av = $('avisoRede'); av.hidden = !conf.externa || !erroRede;
   if (!av.hidden) {
     const b = (t, f) => el('button', { textContent: t, onclick: f });
-    if (erroRede === 'sem-endereco') av.replaceChildren('A biblioteca externa ainda não tem endereço. ', b('Informar endereço', abrirAjustes));
-    else av.replaceChildren(erroRede === 'antigo' ? 'Sem conexão com o site: mostrando a última versão salva. ' : 'Não consegui falar com o site da biblioteca externa. ', b('Tentar de novo', atualizar));
+    av.replaceChildren(erroRede === 'antigo' ? 'Sem conexão com o site: mostrando a última versão salva. ' : 'Não consegui buscar a biblioteca externa agora. ', b('Tentar de novo', atualizar));
   }
   const raiz = montarArvore(), busca = $('busca').value.trim(), filhos = [];
   const trilha = []; let n = raiz;
@@ -213,14 +211,8 @@ function organizar() {
 }
 const chaveLiga = (t, k, f) => { const i = el('input', { type: 'checkbox', checked: conf[k] }); i.onchange = () => tentar(async () => { conf[k] = i.checked; await salvarConf(); f?.(); }); return el('label', { className: 'troca' }, i, t); };
 function abrirAjustes() {
-  const end = el('input', { type: 'url', value: conf.servidor, placeholder: window.GIBITECA?.servidor || (noApp ? 'https://seu-site.com.br' : servidor()), autocapitalize: 'off', spellcheck: false });
   abrirFolha(el('h2', { textContent: 'Ajustes' }), chaveLiga('Ampliar o balão com um toque', 'balao'), chaveLiga('Ampliar o quadro com um toque', 'quadro'), chaveLiga('Ler da direita para a esquerda (mangá)', 'direitaEsquerda'),
-    window.GIBITECA?.demo ? null : el('label', {}, 'Endereço da biblioteca externa', end),
-    el('div', { className: 'pe' }, bt('Fechar', 'cheio', async () => {
-      let v = end.value.trim().replace(/\/(admin|app)?\/*$/, ''); if (v && !/^https?:\/\//i.test(v)) v = `https://${v}`;
-      if (v && !URL.canParse(v)) throw new Error('Esse endereço não parece válido');
-      const mudou = v !== conf.servidor; conf.servidor = v; await salvarConf(); folha.close(); if (mudou) await atualizar();
-    })));
+    el('div', { className: 'pe' }, bt('Fechar', 'cheio', () => folha.close())));
 }
 
 /* ---------- importar ---------- */

@@ -29,7 +29,7 @@ O admin de fora da VPS usa `https://IP:PORT_ADMIN/admin/` com certificado própr
 1. Crie um repositório no GitHub e envie todos os arquivos, inclusive a pasta `.github`.
 2. Em Settings > Secrets and variables > Actions:
    - Secrets: `KEYSTORE_BASE64` e `KEYSTORE_PASSWORD` (vieram separados deste projeto).
-   - Variables: `SERVIDOR_URL` com o endereço do site, por exemplo `https://gibiteca.seudominio.com.br`.
+   - O endereço do site fica em `leitor/config.js` (fonte única do APK). A variável `SERVIDOR_URL`, se existir, tem prioridade.
 3. A cada envio para `main`, o APK sai em Releases > apk-latest > `Gibiteca.apk`.
 
 Sem os dois segredos o APK também é gerado, mas cada um com uma assinatura diferente: para atualizar seria preciso desinstalar, e isso apaga a biblioteca do aparelho.
