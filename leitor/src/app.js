@@ -1,7 +1,7 @@
 import * as B from './banco.js';
 import { abrirLivro, preparar, miniatura, primeiraPagina } from './arquivo.js';
 import { Leitura } from './leitura.js';
-import { casar } from './casar.js';
+import { casar, casarTodos } from './casar.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...f) => { const e = Object.assign(document.createElement(tag), props); e.append(...f.filter((x) => x != null)); return e; };
@@ -49,9 +49,27 @@ async function sincronizar() {
     if (!r.ok) throw new Error();
     const d = await r.json(); if (!Array.isArray(d.prateleiras)) throw new Error();
     d.prateleiras.forEach((p) => p.itens = p.itens.filter((i) => /^https:\/\/t\.me\//.test(i.link)));
-    catalogo = d; await B.gravarConfig('catalogo', d);
+    catalogo = d; await B.gravarConfig('catalogo', d); await ligarBaixados(); casarPasta();
   } catch { erroRede = catalogo.prateleiras.length ? 'antigo' : 'falhou'; }
 }
+
+// quadrinho que já está na estante e só agora entrou no site: liga os dois, para não aparecer duas vezes
+async function ligarBaixados() {
+  const livres = externos().filter((x) => !baixado(x));
+  for (const l of livros) if (!l.externoId) { const x = casar({ name: l.arquivo, size: l.tamanho }, livres.filter((i) => !baixado(i))); if (x) { l.externoId = x.id; await B.gravar('livros', l); } }
+}
+
+/* ---------- arquivos que já estão na pasta do Telegram (só no APK) ---------- */
+let naPasta = null, jaBaixados = new Map(); // null: pasta ainda não autorizada
+const lePasta = Boolean(window.AppAndroid?.listarPasta);
+function casarPasta() { jaBaixados = casarTodos(naPasta || [], externos()); }
+const relerPasta = () => { if (lePasta) window.AppAndroid.listarPasta(); };
+window.pastaLida = (l) => {
+  const antes = JSON.stringify([naPasta === null, [...jaBaixados.keys()]]);
+  naPasta = l; casarPasta();
+  if (antes === JSON.stringify([naPasta === null, [...jaBaixados.keys()]]) || lendo) return;
+  desenhar(); if (folha.open && fichaAtual) fichaExterna(fichaAtual); // baixou e voltou: a janela já oferece "Ler agora"
+};
 
 /* ---------- estante ---------- */
 // Árvore de pastas: { nome, chave, descricao, itens, filhas }. Nas duas bibliotecas, pastas de mesmo nome viram uma só.
@@ -135,7 +153,7 @@ function desenharBusca(raiz, q, filhos) { // acha pelo título e também pelo no
 const trilho = (l) => el('span', { className: 'trilho' }, el('i', { style: `width:${Math.round(((l.pagina + 1) / l.total) * 100)}%` }));
 function gibi(o) {
   const c = capaDe(o);
-  if (o.link) c.append(el('span', { className: 'selo', textContent: 'Telegram' })); else if (o.lidoEm) c.append(trilho(o));
+  if (o.link) c.append(el('span', { className: 'selo', textContent: jaBaixados.has(o.id) ? 'Já baixado' : 'Telegram' })); else if (o.lidoEm) c.append(trilho(o));
   return el('div', { className: 'gibi' },
     el('button', { ariaLabel: `${o.link ? 'Ver' : 'Ler'} ${o.titulo}`, onclick: () => (o.link ? fichaExterna(o) : ler(o)) }, c),
     el('span', { className: 'tabua', style: 'display:block;margin:0 -7px' }),
@@ -163,8 +181,16 @@ function fichaExterna(x) {
   });
   abrirFolha(el('div', { className: 'ficha' }, lado, el('div', {}, el('h2', { textContent: x.titulo }), el('p', { className: 'nota', textContent: [x.arquivo?.split('.').pop().toUpperCase(), tam(x.tamanho)].filter(Boolean).join(', ') }))),
     textoDescricao(x.descricao),
-    el('ol', { className: 'passos' }, el('li', { textContent: noApp ? 'Baixe o arquivo no Telegram, toque nos três pontos dele e em "Salvar em Downloads".' : 'Baixe o arquivo no Telegram.' }), el('li', { textContent: noApp ? 'Volte aqui e toque em "Já baixei": abre direto na pasta do Telegram.' : 'Volte aqui e toque em "Já baixei", ou arraste o arquivo para esta janela.' }), el('li', { textContent: 'Ele entra na sua estante com esta capa e este título.' })),
-    el('div', { className: 'pe' }, a, bt('Já baixei', 'contorno', () => { ligando = x; $('arquivo').click(); })));
+    ...(jaBaixados.has(x.id) ? [
+      el('p', { className: 'aviso', textContent: 'Você já baixou este arquivo. Não precisa baixar de novo.' }),
+      el('div', { className: 'pe' }, bt('Ler agora', 'cheio', () => { const id = jaBaixados.get(x.id).id; folha.close(); window.AppAndroid.abrirDaPasta(id); }))] : [
+      el('ol', { className: 'passos' },
+        el('li', { textContent: noApp ? 'Baixe o arquivo no Telegram, toque nos três pontos dele e em "Salvar em Downloads".' : 'Baixe o arquivo no Telegram.' }),
+        el('li', { textContent: naPasta ? 'Volte aqui: o app reconhece o arquivo sozinho.' : noApp ? 'Volte aqui e toque em "Já baixei": abre direto na pasta do Telegram.' : 'Volte aqui e toque em "Já baixei", ou arraste o arquivo para esta janela.' }),
+        el('li', { textContent: 'Ele entra na sua estante com esta capa e este título.' })),
+      el('div', { className: 'pe' }, a, bt('Já baixei', 'contorno', () => { ligando = x; $('arquivo').click(); })),
+      lePasta && !naPasta ? el('div', { className: 'pe' }, bt('Reconhecer o que já baixei', 'contorno', () => window.AppAndroid.definirPasta('outra'))) : null,
+      lePasta && !naPasta ? el('p', { className: 'nota', textContent: 'Uma vez só: na tela que abrir, toque em "Usar esta pasta" na pasta Telegram. O app só lê, não altera nada.' }) : null]));
 }
 let ligando = null;
 
@@ -210,6 +236,8 @@ function organizar() {
     el('div', { className: 'dupla' }, nome, bt('Criar', 'cheio', async () => { if (nome.value.trim()) { await criarPrateleira(nome.value.trim()); organizar(); desenhar(); } })));
 }
 const chaveLiga = (t, k, f) => { const i = el('input', { type: 'checkbox', checked: conf[k] }); i.onchange = () => tentar(async () => { conf[k] = i.checked; await salvarConf(); f?.(); }); return el('label', { className: 'troca' }, i, t); };
+let aoMudarPasta = null;
+window.pastaMudou = () => { aoMudarPasta?.(); relerPasta(); };
 // Só no APK: pasta em que o "Abrir arquivo" começa
 function campoPasta() {
   if (!noApp || !window.AppAndroid.pasta) return null;
@@ -219,8 +247,8 @@ function campoPasta() {
     s.value = modo === 'outra' ? 'escolhida' : modo;
   };
   s.onchange = () => window.AppAndroid.definirPasta(s.value);
-  window.pastaMudou = pinta; pinta();
-  return el('label', {}, '"Abrir arquivo" começa na pasta', s);
+  aoMudarPasta = pinta; pinta();
+  return el('label', {}, 'Pasta dos quadrinhos baixados', s);
 }
 function abrirAjustes() {
   abrirFolha(el('h2', { textContent: 'Ajustes' }), chaveLiga('Ampliar o balão com um toque', 'balao'), chaveLiga('Ampliar o quadro com um toque', 'quadro'), chaveLiga('Ler da direita para a esquerda (mangá)', 'direitaEsquerda'), campoPasta(),
@@ -347,6 +375,7 @@ $('busca').oninput = desenhar; $('organizar').onclick = organizar; $('ajustes').
 $('abrirBusca').onclick = (e) => { const f = $('faixaBusca'); f.hidden = !f.hidden; e.currentTarget.setAttribute('aria-expanded', !f.hidden); if (f.hidden) { $('busca').value = ''; desenhar(); } else $('busca').focus(); };
 async function atualizar() { await sincronizar(); desenhar(); }
 setInterval(() => { if (document.visibilityState === 'visible' && conf.externa && !lendo && !folha.open && !importando) { const v = catalogo.atualizadoEm; sincronizar().then(() => { if (v !== catalogo.atualizadoEm && !lendo && !folha.open) desenhar(); }); } }, 30000); // mudanças do admin chegam sozinhas
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') relerPasta(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !lendo && !folha.open) atualizar(); });
 
 // arquivos entregues pelo Android ("Abrir com" / "Compartilhar")
@@ -382,5 +411,5 @@ const guarda = await B.abrirBanco();
     }
   }
   window.launchQueue?.setConsumer(async (p) => { if (p.files?.length) importar(await Promise.all(p.files.map((h) => h.getFile()))); });
-  window.AppAndroid?.pronto();
+  window.AppAndroid?.pronto(); relerPasta();
 })();

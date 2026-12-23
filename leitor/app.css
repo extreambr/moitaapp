@@ -74,6 +74,7 @@ dialog label:not(.troca){display:block;font-weight:600;margin:14px 0 0}dialog la
 .troca-capa span:last-of-type{display:block;margin-top:8px;font-size:14px;line-height:1.25;font-weight:600}
 .troca-capa input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .troca-capa:focus-within{outline:3px solid var(--ciano);outline-offset:3px}
+.aviso{background:var(--sol);color:#111216;padding:12px 14px;font-weight:600;margin:16px 0 0}
 #folha.soltando .troca-capa .capa{outline:4px dashed var(--magenta);outline-offset:3px}
 #folha.soltando{outline:4px dashed var(--ciano);outline-offset:-10px}
 .nota{color:var(--meio);font-size:15px;margin:6px 0}

@@ -112,6 +112,8 @@ test('casar arquivo baixado com o quadrinho do catálogo', async () => {
   assert.equal(casar({ name: 'Guerras Secretas 01 de 09 (2015).pdf', size: 3e6 }, itens), null);
   assert.equal(casar({ name: 'Outro.cbr', size: 5100 }, itens)?.id, 'c');
   assert.equal(casar({ name: 'Nada.pdf', size: 1 }, itens), null);
+  const { casarTodos } = await import('../leitor/src/casar.js');
+  assert.deepEqual([...casarTodos([{ name: 'Guerras Secretas 01 de 09 (2015) (2).pdf', size: 10066000 }, { name: 'Outro.cbr', size: 5000 }, { name: 'x.pdf', size: 1 }], itens).keys()], ['a', 'c']);
 });
 
 test('quadros: exemplo, vão preto, sem margem, balão por cima do vão e scan amarelado', async () => {

@@ -1,6 +1,6 @@
 {
   "name": "gibiteca",
-  "version": "1.4.2",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "description": "Leitor de quadrinhos (PDF, CBR, CBZ) com biblioteca externa organizada por um site admin",

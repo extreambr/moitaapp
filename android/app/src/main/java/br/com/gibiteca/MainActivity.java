@@ -37,6 +37,7 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /** Casca do app: mostra o leitor (assets/app) e entrega a ele os arquivos abertos em outros apps. */
@@ -160,9 +161,11 @@ public class MainActivity extends Activity {
         if (pedido == MUDAR_PASTA) {
             Uri t = resultado == RESULT_OK && d != null ? d.getData() : null;
             if (t != null) {
+                guardarAcesso(t);
                 String id = DocumentsContract.getTreeDocumentId(t);
                 String nome = id.substring(Math.max(id.lastIndexOf('/'), id.lastIndexOf(':')) + 1);
-                ajustes().edit().putString("modo", "outra").putString("nome", nome.isEmpty() ? "Armazenamento" : nome)
+                if (id.equals("primary:Download/Telegram")) ajustes().edit().putString("modo", "telegram").apply();
+                else ajustes().edit().putString("modo", "outra").putString("nome", nome.isEmpty() ? "Armazenamento" : nome)
                     .putString("uri", DocumentsContract.buildDocumentUri(t.getAuthority(), id).toString()).apply();
             }
             web.evaluateJavascript("window.pastaMudou&&pastaMudou()", null);
@@ -196,6 +199,43 @@ public class MainActivity extends Activity {
         return DocumentsContract.buildDocumentUri(ARMAZENAMENTO, antiga ? "primary:Telegram/Telegram Documents" : "primary:Download/Telegram");
     }
 
+    /* ---------- reconhecer o que já foi baixado ---------- */
+    private void guardarAcesso(Uri t) { // só leitura, e só da pasta que a pessoa escolheu
+        try {
+            getContentResolver().takePersistableUriPermission(t, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            String antes = ajustes().getString("arvore", null);
+            ajustes().edit().putString("arvore", t.toString()).apply();
+            if (antes != null && !antes.equals(t.toString())) getContentResolver().releasePersistableUriPermission(Uri.parse(antes), Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException e) { /* segue sem reconhecer */ }
+    }
+
+    private void escolherPasta() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        Uri inicio = pastaInicial();
+        if (inicio != null) i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, inicio);
+        try { startActivityForResult(i, MUDAR_PASTA); }
+        catch (ActivityNotFoundException e) { avisar("Nenhum gerenciador de arquivos encontrado"); }
+    }
+
+    /** Quadrinhos da pasta autorizada em JSON, ou "null" se ainda não há acesso. */
+    private String lerPasta() {
+        String a = ajustes().getString("arvore", null);
+        if (a == null) return "null";
+        Uri t = Uri.parse(a);
+        JSONArray l = new JSONArray();
+        String[] cols = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_SIZE};
+        try (Cursor c = getContentResolver().query(DocumentsContract.buildChildDocumentsUriUsingTree(t, DocumentsContract.getTreeDocumentId(t)), cols, null, null, null)) {
+            if (c == null) return "null";
+            while (c.moveToNext()) {
+                String nome = c.getString(1);
+                if (nome == null || !nome.toLowerCase(Locale.ROOT).matches("(?s).*\\.(pdf|cbr|cbz|zip|rar)")) continue;
+                l.put(new JSONObject().put("id", c.getString(0)).put("name", nome).put("size", c.getLong(2)));
+            }
+        } catch (RuntimeException | org.json.JSONException e) { return "null"; } // acesso retirado ou pasta apagada
+        return l.toString();
+    }
+
     /* ---------- arquivos vindos do Telegram e de outros apps ---------- */
     @SuppressWarnings("deprecation")
     private void receber(Intent i) {
@@ -204,7 +244,10 @@ public class MainActivity extends Activity {
         if (Intent.ACTION_VIEW.equals(i.getAction()) && i.getData() != null) us.add(i.getData());
         else if (Intent.ACTION_SEND.equals(i.getAction())) { Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM); if (u != null) us.add(u); }
         else if (Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())) { ArrayList<Uri> l = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM); if (l != null) us.addAll(l); }
-        if (us.isEmpty()) return;
+        if (!us.isEmpty()) copiar(us);
+    }
+
+    private void copiar(final List<Uri> us) {
         avisar("Recebendo arquivo…");
         new Thread(() -> {
             for (Uri u : us) {
@@ -252,10 +295,24 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void definirPasta(String modo) { // telegram, downloads, ultima, escolhida (a que já foi escolhida) ou outra (abre o seletor)
             if (!"outra".equals(modo)) { ajustes().edit().putString("modo", "escolhida".equals(modo) ? "outra" : modo).apply(); return; }
-            runOnUiThread(() -> {
-                try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), MUDAR_PASTA); }
-                catch (ActivityNotFoundException e) { avisar("Nenhum gerenciador de arquivos encontrado"); }
-            });
+            runOnUiThread(() -> escolherPasta());
+        }
+
+        @JavascriptInterface
+        public void listarPasta() {
+            new Thread(() -> {
+                final String l = lerPasta();
+                runOnUiThread(() -> web.evaluateJavascript("window.pastaLida&&pastaLida(" + l + ")", null));
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void abrirDaPasta(String id) {
+            String a = ajustes().getString("arvore", null);
+            if (a == null) return;
+            final List<Uri> us = new ArrayList<>();
+            us.add(DocumentsContract.buildDocumentUriUsingTree(Uri.parse(a), id));
+            runOnUiThread(() -> copiar(us));
         }
 
         @JavascriptInterface
