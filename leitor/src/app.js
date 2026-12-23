@@ -66,7 +66,8 @@ function casarPasta() { jaBaixados = casarTodos(naPasta || [], externos()); }
 const relerPasta = () => { if (lePasta) window.AppAndroid.listarPasta(); };
 window.pastaLida = (l) => {
   const antes = JSON.stringify([naPasta === null, [...jaBaixados.keys()]]);
-  naPasta = l; casarPasta();
+  const tinha = naPasta !== null; naPasta = l; casarPasta();
+  if (folha.open && excluindo && tinha !== (l !== null)) telaExcluir(excluindo);
   if (antes === JSON.stringify([naPasta === null, [...jaBaixados.keys()]]) || lendo) return;
   desenhar(); if (folha.open && fichaAtual) fichaExterna(fichaAtual); // baixou e voltou: a janela já oferece "Ler agora"
 };
@@ -163,7 +164,7 @@ function gibi(o) {
 
 /* ---------- folhas (painéis de baixo) ---------- */
 const folha = $('folha');
-function abrirFolha(...f) { $('conteudo').replaceChildren(...f.filter(Boolean)); if (!folha.open) { folha.showModal(); marcarVolta(); } folha.scrollTop = 0; }
+function abrirFolha(...f) { excluindo = null; $('conteudo').replaceChildren(...f.filter(Boolean)); if (!folha.open) { folha.showModal(); marcarVolta(); } folha.scrollTop = 0; }
 folha.addEventListener('click', (e) => { if (e.target === folha) folha.close(); });
 const bt = (t, cls, f) => el('button', { type: 'button', textContent: t, className: cls, onclick: () => tentar(f) });
 const tam = (b) => (b ? `${(b / 1048576).toFixed(1).replace('.', ',')} MB` : '');
@@ -190,7 +191,7 @@ function fichaExterna(x) {
         el('li', { textContent: 'Ele entra na sua estante com esta capa e este título.' })),
       el('div', { className: 'pe' }, a, bt('Já baixei', 'contorno', () => { ligando = x; $('arquivo').click(); })),
       lePasta && !naPasta ? el('div', { className: 'pe' }, bt('Reconhecer o que já baixei', 'contorno', () => window.AppAndroid.definirPasta('outra'))) : null,
-      lePasta && !naPasta ? el('p', { className: 'nota', textContent: 'Uma vez só: na tela que abrir, toque em "Usar esta pasta" na pasta Telegram. O app só lê, não altera nada.' }) : null]));
+      lePasta && !naPasta ? el('p', { className: 'nota', textContent: 'Uma vez só: na tela que abrir, toque em "Usar esta pasta" na pasta Telegram. O app só mexe nela se você pedir para excluir um arquivo.' }) : null]));
 }
 let ligando = null;
 
@@ -203,15 +204,36 @@ function fichaInterna(l) {
   sel.onchange = () => { nova.hidden = sel.value !== '+'; if (!nova.hidden) nova.focus(); };
   abrirFolha(el('h2', { textContent: 'Editar quadrinho' }), el('label', {}, 'Título', nome), el('label', {}, 'Descrição', desc), el('label', {}, 'Prateleira', sel, nova),
     el('p', { className: 'nota', textContent: `${l.total} páginas, ${tam(l.tamanho)}` }),
-    el('div', { className: 'pe' }, bt('Remover', 'contorno perigo', () => confirmar(`Remover "${l.titulo}" do aparelho?`, 'A cópia guardada no app será apagada.', 'Remover', async () => {
-      await B.apagarLivro(l.id); livros = livros.filter((x) => x !== l); URL.revokeObjectURL(capas.get(l.id)); capas.delete(l.id); desenhar();
-    })), bt('Salvar', 'cheio', async () => {
+    el('div', { className: 'pe' }, bt('Excluir', 'contorno perigo', () => telaExcluir(l)), bt('Salvar', 'cheio', async () => {
       let p = sel.value;
       if (p === '+') { p = nova.value.trim() ? (await criarPrateleira(nova.value.trim())).id : l.prateleiraId; }
       l.titulo = nome.value.trim() || l.titulo; l.descricao = desc.value.trim(); l.prateleiraId = p || null;
       await B.gravar('livros', l); folha.close(); desenhar();
     })));
 }
+/* ---------- excluir da estante e, se a pessoa quiser, também o arquivo baixado ---------- */
+let excluindo = null; // quadrinho na tela de exclusão
+const arquivosDe = (l) => (naPasta || []).filter((f) => f.size === l.tamanho && casar(f, [{ id: 1, arquivo: l.arquivo, tamanho: l.tamanho }]));
+function telaExcluir(l, marcado) {
+  const fs = arquivosDe(l), c = el('input', { type: 'checkbox', checked: Boolean(marcado) });
+  abrirFolha(el('h2', { textContent: `Excluir "${l.titulo}"?` }), el('p', { textContent: 'Ele sai da sua estante, junto com a página em que você parou.' }),
+    fs.length ? el('label', { className: 'troca' }, c, `Excluir também do dispositivo (${tam(l.tamanho)})`) : null,
+    fs.length ? el('p', { className: 'nota', textContent: `${fs.map((f) => f.name).join(', ')}. Não dá para desfazer.` }) : null,
+    lePasta && naPasta === null ? el('p', { className: 'nota', textContent: 'O arquivo baixado continua no dispositivo. Para poder excluir os dois juntos, autorize a pasta do Telegram uma vez.' }) : null,
+    lePasta && naPasta === null ? el('div', { className: 'pe' }, bt('Autorizar a pasta', 'contorno', () => window.AppAndroid.definirPasta('outra'))) : null,
+    lePasta && naPasta && !fs.length ? el('p', { className: 'nota', textContent: 'O arquivo original não está na pasta autorizada, então nada mais será excluído do dispositivo.' }) : null,
+    el('div', { className: 'pe' }, bt('Cancelar', 'contorno', () => folha.close()), bt('Excluir', 'cheio', async () => {
+      if (c.checked && !window.AppAndroid.podeExcluir()) { // autorizou antes, só para leitura
+        aposPasta = () => { if (window.AppAndroid.podeExcluir()) telaExcluir(l, true); else toast('Sem essa permissão, só dá para excluir da estante'); };
+        toast('Confirme a pasta de novo para permitir a exclusão'); window.AppAndroid.definirPasta('outra'); return;
+      }
+      await B.apagarLivro(l.id); livros = livros.filter((x) => x !== l); URL.revokeObjectURL(capas.get(l.id)); capas.delete(l.id);
+      folha.close(); desenhar(); toast('Excluído da estante');
+      if (c.checked) window.AppAndroid.excluirDaPasta(JSON.stringify(fs));
+    })));
+  excluindo = l;
+}
+window.excluidos = (ok, total) => { toast(ok === total ? 'Excluído da estante e do dispositivo' : 'Saiu da estante, mas não consegui excluir o arquivo do dispositivo'); relerPasta(); };
 function confirmar(titulo, texto, ok, f) {
   abrirFolha(el('h2', { textContent: titulo }), el('p', { textContent: texto }), el('div', { className: 'pe' }, bt('Cancelar', 'contorno', () => folha.close()), bt(ok, 'cheio', async () => { await f(); folha.close(); })));
 }
@@ -236,8 +258,8 @@ function organizar() {
     el('div', { className: 'dupla' }, nome, bt('Criar', 'cheio', async () => { if (nome.value.trim()) { await criarPrateleira(nome.value.trim()); organizar(); desenhar(); } })));
 }
 const chaveLiga = (t, k, f) => { const i = el('input', { type: 'checkbox', checked: conf[k] }); i.onchange = () => tentar(async () => { conf[k] = i.checked; await salvarConf(); f?.(); }); return el('label', { className: 'troca' }, i, t); };
-let aoMudarPasta = null;
-window.pastaMudou = () => { aoMudarPasta?.(); relerPasta(); };
+let aoMudarPasta = null, aposPasta = null;
+window.pastaMudou = () => { aoMudarPasta?.(); relerPasta(); const f = aposPasta; aposPasta = null; f?.(); };
 // Só no APK: pasta em que o "Abrir arquivo" começa
 function campoPasta() {
   if (!noApp || !window.AppAndroid.pasta) return null;
@@ -372,7 +394,7 @@ addEventListener('popstate', () => {
   if (lendo) { if (leitura.balao || leitura.quadro) { if (leitura.balao) leitura.fecharBalao(); else leitura.sairQuadro(); marcarVolta(); return; } fecharLeitor(); return; }
   if (caminho.length) { caminho = caminho.slice(0, -1); desenhar(); }
 });
-folha.addEventListener('close', () => { fichaAtual = null; if (folha.dataset.volta) delete folha.dataset.volta; else if (voltas) { ignorar(); } });
+folha.addEventListener('close', () => { fichaAtual = null; excluindo = null; if (folha.dataset.volta) delete folha.dataset.volta; else if (voltas) { ignorar(); } });
 function ignorar() { const f = (e) => { e.stopImmediatePropagation(); voltas = Math.max(0, voltas - 1); removeEventListener('popstate', f, true); }; addEventListener('popstate', f, true); history.back(); }
 
 /* ---------- filtros e início ---------- */

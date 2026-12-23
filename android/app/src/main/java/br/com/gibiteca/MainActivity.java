@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.UriPermission;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
@@ -161,7 +162,7 @@ public class MainActivity extends Activity {
         if (pedido == MUDAR_PASTA) {
             Uri t = resultado == RESULT_OK && d != null ? d.getData() : null;
             if (t != null) {
-                guardarAcesso(t);
+                guardarAcesso(t, d.getFlags());
                 String id = DocumentsContract.getTreeDocumentId(t);
                 String nome = id.substring(Math.max(id.lastIndexOf('/'), id.lastIndexOf(':')) + 1);
                 if (id.equals("primary:Download/Telegram")) ajustes().edit().putString("modo", "telegram").apply();
@@ -200,18 +201,42 @@ public class MainActivity extends Activity {
     }
 
     /* ---------- reconhecer o que já foi baixado ---------- */
-    private void guardarAcesso(Uri t) { // só leitura, e só da pasta que a pessoa escolheu
+    private static final int LER = Intent.FLAG_GRANT_READ_URI_PERMISSION, ALTERAR = Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+
+    private void guardarAcesso(Uri t, int dadas) { // só da pasta que a pessoa escolheu; alterar serve apenas para excluir a pedido dela
         try {
-            getContentResolver().takePersistableUriPermission(t, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getContentResolver().takePersistableUriPermission(t, dadas & (LER | ALTERAR));
             String antes = ajustes().getString("arvore", null);
             ajustes().edit().putString("arvore", t.toString()).apply();
-            if (antes != null && !antes.equals(t.toString())) getContentResolver().releasePersistableUriPermission(Uri.parse(antes), Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (antes != null && !antes.equals(t.toString())) soltarAcesso(Uri.parse(antes));
         } catch (SecurityException e) { /* segue sem reconhecer */ }
+    }
+
+    private void soltarAcesso(Uri t) {
+        for (UriPermission p : getContentResolver().getPersistedUriPermissions())
+            if (p.getUri().equals(t)) getContentResolver().releasePersistableUriPermission(t, (p.isReadPermission() ? LER : 0) | (p.isWritePermission() ? ALTERAR : 0));
+    }
+
+    private boolean podeAlterar() {
+        String a = ajustes().getString("arvore", null);
+        if (a != null) for (UriPermission p : getContentResolver().getPersistedUriPermissions())
+            if (p.isWritePermission() && p.getUri().toString().equals(a)) return true;
+        return false;
+    }
+
+    /** Exclui da pasta autorizada. Confere nome e tamanho na hora, para nunca apagar outro arquivo. */
+    private boolean excluir(String id, String nome, long tamanho) {
+        Uri u = DocumentsContract.buildDocumentUriUsingTree(Uri.parse(ajustes().getString("arvore", "")), id);
+        String[] cols = {DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_SIZE};
+        try (Cursor c = getContentResolver().query(u, cols, null, null, null)) {
+            if (c == null || !c.moveToFirst() || !nome.equals(c.getString(0)) || c.getLong(1) != tamanho) return false;
+            return DocumentsContract.deleteDocument(getContentResolver(), u);
+        } catch (IOException | RuntimeException e) { return false; }
     }
 
     private void escolherPasta() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        i.addFlags(LER | ALTERAR | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         Uri inicio = pastaInicial();
         if (inicio != null) i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, inicio);
         try { startActivityForResult(i, MUDAR_PASTA); }
@@ -303,6 +328,23 @@ public class MainActivity extends Activity {
             new Thread(() -> {
                 final String l = lerPasta();
                 runOnUiThread(() -> web.evaluateJavascript("window.pastaLida&&pastaLida(" + l + ")", null));
+            }).start();
+        }
+
+        @JavascriptInterface
+        public boolean podeExcluir() { return podeAlterar(); }
+
+        @JavascriptInterface
+        public void excluirDaPasta(String lista) { // [{id, name, size}]
+            new Thread(() -> {
+                int ok = 0, total = 0;
+                try {
+                    JSONArray l = new JSONArray(lista);
+                    total = l.length();
+                    for (int k = 0; k < total; k++) { JSONObject o = l.getJSONObject(k); if (excluir(o.getString("id"), o.getString("name"), o.getLong("size"))) ok++; }
+                } catch (org.json.JSONException e) { /* conta como não excluído */ }
+                final String r = ok + "," + total;
+                runOnUiThread(() -> web.evaluateJavascript("window.excluidos&&excluidos(" + r + ")", null));
             }).start();
         }
 
