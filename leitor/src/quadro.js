@@ -31,7 +31,8 @@ export function listarQuadros(img, direitaEsquerda) {
     const a = q.w * q.h; if (l.some((o) => { const c = Math.max(0, Math.min(q.x + q.w, o.x + o.w) - Math.max(q.x, o.x)) * Math.max(0, Math.min(q.y + q.h, o.y + o.h) - Math.max(q.y, o.y)); return c > Math.min(a, o.w * o.h) * 0.4; })) continue;
     l.push(q);
   }
-  if (l.length) l.push(...faixasSemMoldura(img, l));
+  // moldura achada só em um cantinho é coincidência do desenho: a página é uma arte só
+  if (l.reduce((t, o) => t + o.w * o.h, 0) < w * h * 0.35) l.length = 0; else l.push(...faixasSemMoldura(img, l));
   const ordenar = (v) => { // separa em faixas de cima para baixo; dentro da faixa, em colunas
     if (v.length < 2) return v;
     const cortar = (ini, fim) => { const s = [...v].sort((a, b) => ini(a) - ini(b)); let max = fim(s[0]); for (let i = 1; i < s.length; i++) { const folga = Math.min(...s.map((q) => fim(q) - ini(q))) * 0.12; if (ini(s[i]) >= max - folga) return [s.slice(0, i), s.slice(i)]; max = Math.max(max, fim(s[i])); } return null; };
@@ -61,14 +62,14 @@ function faixasSemMoldura({ data: d, width: w, height: h }, l) {
 
 function coresDeVao({ data: d, width: w, height: h }) {
   // papel branco e vão preto primeiro: em página sem margem, a cor da beirada é do desenho
-  const neutras = [[252, 252, 252], [6, 6, 6]], faixa = Math.max(3, Math.round(w * 0.015)), cont = new Map();
+  const neutras = [[252, 252, 252], [6, 6, 6]], faixa = Math.max(3, Math.round(w * 0.015)), cont = new Map(); let total = 0;
   for (let j = 0; j < h; j += 2) for (let i = 0; i < w; i += 2) {
     if (i >= faixa && i < w - faixa && j >= faixa && j < h - faixa) { i = w - faixa - 2; continue; }
     const k = (j * w + i) * 4, q = (d[k] >> 4) << 8 | (d[k + 1] >> 4) << 4 | d[k + 2] >> 4;
     let c = cont.get(q); if (!c) cont.set(q, c = [0, 0, 0, 0]);
-    c[0]++; c[1] += d[k]; c[2] += d[k + 1]; c[3] += d[k + 2];
+    total++; c[0]++; c[1] += d[k]; c[2] += d[k + 1]; c[3] += d[k + 2];
   }
-  const outras = [...cont.values()].sort((a, b) => b[0] - a[0]).slice(0, 2).map((c) => [c[1] / c[0], c[2] / c[0], c[3] / c[0]]);
+  const outras = [...cont.values()].filter((c) => c[0] > total * 0.3).sort((a, b) => b[0] - a[0]).slice(0, 2).map((c) => [c[1] / c[0], c[2] / c[0], c[3] / c[0]]);
   return [...neutras, ...outras.filter((c) => !neutras.some((n) => c.every((v, i) => Math.abs(v - n[i]) < 14)))];
 }
 
@@ -110,7 +111,17 @@ function pedacos(fora, w, h) {
   return { marca, caixas };
 }
 
-function recortar({ m: fora, marca, caixas }, w, h, x, y, cor) {
+function recortar(v, w, h, x, y, cor) {
+  const id = v.marca[y * w + x]; v.prontos ??= new Map();
+  if (id >= 0 && v.prontos.has(id)) return v.prontos.get(id); // este pedaço não tem vão no meio: a resposta é a mesma em qualquer ponto
+  const r = recortarMesmo(v, w, h, x, y, cor);
+  if (id >= 0 && !r.vaos) v.prontos.set(id, r.caixa);
+  return r.caixa;
+}
+function recortarMesmo({ m: fora, marca, caixas }, w, h, x, y, cor) {
+  const colorido = Math.max(...cor) - Math.min(...cor) > 24 || (cor[0] > 40 && cor[0] < 215); let vaosNoMeio = 0;
+  const caixaFinal = calcular(); return { caixa: caixaFinal, vaos: vaosNoMeio };
+  function calcular() {
   let caixa, corte = 0.7;
   if (fora[y * w + x]) { // tocou no fundo: cena sem contorno, separa pelos vãos
     if (Math.max(...cor) - Math.min(...cor) > 60) return null;
@@ -137,7 +148,7 @@ function recortar({ m: fora, marca, caixas }, w, h, x, y, cor) {
     for (let n = ini, s = -1; n <= fim + 1; n++) {
       if (n <= fim && fracao(eixo, n) >= corte) { if (s < 0) s = n; } else if (s >= 0) { faixas.push([s, n - 1]); s = -1; }
     }
-    const minimo = (eixo ? h : w) * 0.04; let a = ini, b = fim;
+    vaosNoMeio += faixas.length; const minimo = (eixo ? h : w) * 0.04; let a = ini, b = fim;
     for (const [s, e] of faixas) {
       if (alvo >= s && alvo <= e) return false;
       if (corte < 0.9 && (s - ini < minimo || fim - e < minimo)) continue;
@@ -151,7 +162,8 @@ function recortar({ m: fora, marca, caixas }, w, h, x, y, cor) {
     if (x < a || x > c || y < b || y > e) return false;
     if (bw < w * 0.16 || bh < h * 0.08 || bw * bh < w * h * 0.03 || bw * bh > w * h * 0.88) return false;
     // cada lado precisa dar em um vão ou na beirada da página; senão é recorte do desenho
-    const lado = (eixo, n, max) => n < 0 || n >= max || n < max * 0.012 || n > max * 0.988 || fracao(eixo, n) >= 0.5;
+    const lado = (eixo, n, max) => n < 0 || n >= max || n < max * 0.012 || n > max * 0.988 || fracao(eixo, n) >= (colorido ? 0.88 : 0.55); // cor que não é papel branco nem vão preto: só vale se o vão for limpo
     return lado(1, b - 1, h) && lado(1, e + 1, h) && lado(0, a - 1, w) && lado(0, c + 1, w);
+  }
   }
 }

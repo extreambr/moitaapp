@@ -1,9 +1,11 @@
 // Tela de leitura: virar página, pinça, e o zoom no balão com um toque.
-import { acharBalao } from './balao.js';
-import { acharQuadro, listarQuadros } from './quadro.js';
+import { pedir } from './detector.js';
 
 const LADO_ANALISE = 1100;
 const reduz = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+let contador = 0;
+const fracao = (o, p) => ({ x: o.x / p.aw, y: o.y / p.ah, w: o.w / p.aw, h: o.h / p.ah });
+const comum = (a, b) => (Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y))) / Math.max(a.w * a.h, b.w * b.h);
 const lim = (v, a, b) => Math.min(b, Math.max(a, v));
 
 export class Leitura {
@@ -30,9 +32,9 @@ export class Leitura {
   fechar() {
     this.fecharBalao(); this.dedos.clear(); clearTimeout(this.segura);
     for (const p of this.paginas.values()) this.soltar(p);
-    this.paginas.clear(); this.livro?.fechar(); this.livro = null;
+    this.paginas.clear(); if (this.livro) pedir({ tipo: 'esquecer' }); this.vez = (this.vez || 0) + 1; this.livro?.fechar(); this.livro = null;
   }
-  soltar(p) { p.morta = true; p.el.remove(); if (p.tela) p.tela.width = p.tela.height = 0; p.tela = p.analise = null; }
+  soltar(p) { p.morta = true; if (p.chave) pedir({ tipo: 'soltar', chave: p.chave }); p.el.remove(); if (p.tela) p.tela.width = p.tela.height = 0; p.tela = p.cenas = null; }
 
   vai(i) {
     this.i = lim(i, 0, this.livro.total - 1); this.dx = 0;
@@ -48,7 +50,7 @@ export class Leitura {
     try {
       const c = await livro.desenhar(i);
       if (p.morta) { c.width = 0; return; }
-      p.tela = c; p.el.replaceChildren(c);
+      p.tela = c; p.el.replaceChildren(c); this.preparar(p);
       if (i === this.i) { this.zerar(); this.retomarCenas(); }
       this.pintar();
     } catch (e) { if (!p.morta) p.el.textContent = `Não consegui abrir a página ${i + 1}`; console.error(e); }
@@ -66,7 +68,7 @@ export class Leitura {
     const W = this.raiz.clientWidth;
     for (const [k, p] of this.paginas) {
       p.el.style.transition = anima ? 'transform .22s ease-out' : 'none';
-      p.el.style.transform = `translate3d(${(k - this.i) * this.dir * W + this.dx}px,0,0)`;
+      p.el.style.transform = `translate3d(${(k - this.i) * this.dir * W + (this.quadro ? (k === this.i ? this.dx * 0.3 : 0) : this.dx)}px,0,0)`;
       if (!p.tela) continue;
       const m = this.medidas(p.tela), st = p.tela.style;
       st.width = `${m.w}px`; st.height = `${m.h}px`;
@@ -97,7 +99,7 @@ export class Leitura {
   desce(e) {
     if (!this.livro || this.virando || (e.pointerType === 'mouse' && e.button)) return;
     e.preventDefault(); try { this.raiz.setPointerCapture(e.pointerId); } catch { /* já solto */ }
-    this.dedos.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    this.dedos.set(e.pointerId, { x: e.clientX, y: e.clientY }); this.vez = (this.vez || 0) + 1; // cancela o que ainda estava sendo procurado
     clearTimeout(this.segura);
     if (this.dedos.size === 1) {
       this.g = { x: e.clientX, y: e.clientY, t: e.timeStamp, zx: this.z.x, zy: this.z.y, mexeu: false };
@@ -144,56 +146,64 @@ export class Leitura {
     }
     this.toque(e.clientX, e.clientY);
   }
-  toque(x, y) {
-    const tinha = Boolean(this.balao);
-    if (this.ligado && this.balaoEm(x, y)) return;
+  async toque(x, y) {
+    const vez = this.vez, p = this.atual, b = this.balao?.getBoundingClientRect(), tinha = Boolean(b);
+    if (b && x >= b.left && x <= b.right && y >= b.top && y <= b.bottom) return this.fecharBalao(); // tocou no balão ampliado
+    const r = p?.tela?.getBoundingClientRect(), u = r ? (x - r.left) / r.width : -1, v = r ? (y - r.top) / r.height : -1, naPagina = u >= 0 && v >= 0 && u <= 1 && v <= 1;
+    if (this.ligado && naPagina) {
+      const o = await pedir({ tipo: 'balao', chave: p.chave, x: u * p.aw, y: v * p.ah });
+      if (vez !== this.vez || p !== this.atual || !p.tela) return;
+      if (o) { this.fecharBalao(); this.mostrarBalao(p.tela, { width: p.aw, height: p.ah }, o, p.tela.getBoundingClientRect()); return; }
+    }
     if (tinha) return this.fecharBalao();
     if (!this.raiz.parentElement.classList.contains('imersivo')) return this.aoTocar(); // controles na tela: some com eles
-    const r = this.raiz.getBoundingClientRect(), f = (x - r.left) / r.width, borda = this.quadros ? 0.13 : 0.2;
+    const R = this.raiz.getBoundingClientRect(), f = (x - R.left) / R.width, borda = this.quadros ? 0.13 : 0.2;
     if (!this.quadro) {
       if (this.z.s <= (this.inicial || 1) + 0.05 && (f < borda || f > 1 - borda)) return this.virar((f > 0.5 ? 1 : -1) * this.dir);
-      if (y - r.top < r.height * 0.09) return this.aoTocar(); // topo da tela: sempre os controles
+      if (y - R.top < R.height * 0.09) return this.aoTocar(); // topo da tela: sempre os controles
     }
-    if (this.quadros && this.quadroEm(x, y)) return;
+    if (this.quadros && naPagina && await this.quadroEm(p, u, v, vez)) return;
+    if (vez !== this.vez) return;
     if (this.quadro) this.sairQuadro(); else this.aoTocar();
   }
 
   /* ---------- zoom no quadro (cena) ---------- */
-  analisar(p) {
-    if (p.analise) return p.analise;
-    const t = p.tela, k = Math.min(1, LADO_ANALISE / Math.max(t.width, t.height));
-    const c = document.createElement('canvas'); c.width = Math.round(t.width * k); c.height = Math.round(t.height * k);
+  preparar(p) { // manda a página para o detector, que já adianta a lista de cenas
+    const t = p.tela, k = Math.min(1, LADO_ANALISE / Math.max(t.width, t.height)), c = document.createElement('canvas');
+    c.width = p.aw = Math.round(t.width * k); c.height = p.ah = Math.round(t.height * k); if (p.chave) pedir({ tipo: 'soltar', chave: p.chave }); p.chave = ++contador;
     const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(t, 0, 0, c.width, c.height);
-    return (p.analise = g.getImageData(0, 0, c.width, c.height));
+    const im = g.getImageData(0, 0, c.width, c.height);
+    pedir({ tipo: 'pagina', chave: p.chave, img: { data: im.data, width: im.width, height: im.height } });
+    p.cenas = pedir({ tipo: 'cenas', chave: p.chave, de: this.dir < 0 }).then((l) => (l || []).map((o) => fracao(o, p)));
   }
-  quadroEm(x, y) {
-    const p = this.atual, t = p?.tela; if (!t) return false;
-    const r = t.getBoundingClientRect(), u = (x - r.left) / r.width, v = (y - r.top) / r.height;
-    if (u < 0 || v < 0 || u > 1 || v > 1) return false;
-    const a = this.analisar(p), b = acharQuadro(a, u * a.width, v * a.height); if (!b) return false;
-    const q = { x: b.x / a.width, y: b.y / a.height, w: b.w / a.width, h: b.h / a.height }, at = this.quadro;
+  async quadroEm(p, u, v, vez) {
+    const l = await Promise.race([p.cenas || [], new Promise((ok) => setTimeout(ok, 4000, []))]);
+    if (vez !== this.vez || p !== this.atual || !p.tela) return true; // outra ação começou enquanto procurava
+    const q = l.filter((o) => u >= o.x && u <= o.x + o.w && v >= o.y && v <= o.y + o.h).sort((a, b) => a.w * a.h - b.w * b.h)[0], at = this.quadro;
+    if (!q) return false;
     if (at && Math.abs(at.x - q.x) + Math.abs(at.y - q.y) + Math.abs(at.w - q.w) + Math.abs(at.h - q.h) < 0.04) return false; // o mesmo: fecha
     const volta = at ? this.volta : { ...this.z };
-    this.soltarQuadro(); this.volta = volta; this.deslizar(t); this.focar(q); this.pintar(); return true;
+    this.soltarQuadro(); this.volta = volta; this.deslizar(p.tela); this.focar(q); this.pintar(); return true;
   }
   /** Próxima cena (ou a anterior). No fim da página, segue para a primeira cena da página seguinte. */
-  irCena(n) {
-    this.fecharBalao(); this.dx = 0; const p = this.atual, a = this.analisar(p), l = listarQuadros(a, this.dir < 0), q = this.quadro;
-    const f = (o) => ({ x: o.x / a.width, y: o.y / a.height, w: o.w / a.width, h: o.h / a.height });
-    const comum = (o) => { const z = f(o), c = Math.max(0, Math.min(q.x + q.w, z.x + z.w) - Math.max(q.x, z.x)) * Math.max(0, Math.min(q.y + q.h, z.y + z.h) - Math.max(q.y, z.y)); return c / Math.max(q.w * q.h, z.w * z.h); };
-    let k = -1, m = 0.3; l.forEach((o, i) => { const c = comum(o); if (c > m) { m = c; k = i; } });
-    const alvo = l[k + n];
-    if (k >= 0 && alvo) { const v = this.volta; this.soltarQuadro(); this.volta = v; this.deslizar(p.tela); this.focar(f(alvo)); this.pintar(); return; }
+  async irCena(n) {
+    this.fecharBalao(); this.dx = 0; this.pintar(true); // a tela volta ao lugar na hora, sem esperar a busca
+    const p = this.atual, q = this.quadro, vez = this.vez, espera = new Promise((ok) => setTimeout(ok, q?.h === 1 && q.w === 1 ? 60 : 1500, []));
+    const l = await Promise.race([p?.cenas || [], espera]); // busca demorada não segura a leitura: segue para a próxima página
+    if (vez !== this.vez || p !== this.atual || q !== this.quadro) return;
+    let k = -1, m = 0.3; l.forEach((o, i) => { const c = comum(o, q); if (c > m) { m = c; k = i; } });
+    if (k >= 0 && l[k + n]) { const v = this.volta; this.soltarQuadro(); this.volta = v; this.deslizar(p.tela); this.focar(l[k + n]); this.pintar(); return; }
     const pag = this.i + n;
-    if (pag < 0 || pag >= this.livro.total) { this.pintar(true); this.aoFim?.(n); return; }
+    if (pag < 0 || pag >= this.livro.total) { this.aoFim?.(n); return; }
     this.cenas = n > 0 ? 'primeira' : 'ultima'; this.vai(pag);
   }
-  retomarCenas() { // página nova no modo de cenas: já entra na primeira (ou na última, se está voltando)
-    const p = this.atual; if (!this.cenas || !p?.tela) return;
-    const qual = this.cenas; this.cenas = null; const a = this.analisar(p), l = listarQuadros(a, this.dir < 0);
-    // página de uma cena só: mostra inteira, sem sair do modo
-    const o = l.length ? (qual === 'primeira' ? l[0] : l.at(-1)) : { x: 0, y: 0, w: a.width, h: a.height };
-    this.volta = { ...this.z }; this.focar({ x: o.x / a.width, y: o.y / a.height, w: o.w / a.width, h: o.h / a.height });
+  async retomarCenas() { // página nova no modo de cenas: já entra na primeira (ou na última, se está voltando)
+    const p = this.atual, qual = this.cenas; if (!qual || !p?.tela) return;
+    this.cenas = null; const vez = this.vez;
+    this.volta = { ...this.z }; this.focar({ x: 0, y: 0, w: 1, h: 1 }); this.pintar(); // página inteira enquanto procura
+    const inteira = this.quadro, l = await p.cenas;
+    if (vez !== this.vez || p !== this.atual || this.quadro !== inteira || !l.length) return; // sem cenas separadas: fica a página inteira
+    const v = this.volta; this.soltarQuadro(); this.volta = v; this.deslizar(p.tela); this.focar(qual === 'primeira' ? l[0] : l.at(-1)); this.pintar();
   }
   /** Enquadra a cena inteira, centralizada; o resto da página fica preto. */
   focar(q) {
@@ -220,18 +230,6 @@ export class Leitura {
   sairQuadro() { const v = this.volta, t = this.atual?.tela; this.soltarQuadro(); if (v) this.z = v; if (t) this.deslizar(t); this.pintar(); }
 
   /* ---------- zoom no balão ---------- */
-  balaoEm(x, y) {
-    if (this.balao) { // tocou no próprio balão ampliado: fecha
-      const b = this.balao.getBoundingClientRect();
-      if (x >= b.left && x <= b.right && y >= b.top && y <= b.bottom) return false;
-    }
-    const p = this.atual, t = p?.tela; if (!t) return false;
-    const r = t.getBoundingClientRect(), u = (x - r.left) / r.width, v = (y - r.top) / r.height;
-    if (u < 0 || v < 0 || u > 1 || v > 1) return false;
-    const a = this.analisar(p), b = acharBalao(a, u * a.width, v * a.height);
-    if (!b) return false;
-    this.fecharBalao(); this.mostrarBalao(t, a, b, r); return true;
-  }
   mostrarBalao(t, a, b, r) {
     const k = t.width / a.width, borda = Math.max(2, Math.round(a.width * 0.005)); // inclui o contorno preto
     const mw = b.w + borda * 2, mh = b.h + borda * 2;
@@ -245,7 +243,7 @@ export class Leitura {
     const lw = mw * naTela, lh = mh * naTela;
     // o que precisa caber na tela é o texto; a borda e o rabicho do balão podem passar um pouco
     const tw = b.texto.w * naTela, th = b.texto.h * naTela;
-    const amplia = Math.max(1.15, Math.min((W * 0.9) / tw, (H * 0.8) / th, 3.4));
+    const amplia = Math.max(0.5, Math.min((W * 0.92) / tw, (H * 0.86) / th, 3.4));
     const dpr = Math.min(3, devicePixelRatio || 1), c = document.createElement('canvas');
     c.className = 'balao'; c.width = Math.round(lw * amplia * dpr); c.height = Math.round(lh * amplia * dpr);
     const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';

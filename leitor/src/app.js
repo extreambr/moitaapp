@@ -380,7 +380,7 @@ $('regua').oninput = (e) => { $('contagem').textContent = `${e.target.value} / $
 $('regua').onchange = (e) => leitura.vai(e.target.value - 1);
 $('voltar').onclick = () => history.back();
 $('opcoesLivro').onclick = () => {
-  const refaz = () => { leitura.ligado = conf.balao; leitura.quadros = conf.quadro; leitura.qualidade = conf.qualidade; leitura.fecharBalao(); if (leitura.quadro) leitura.sairQuadro(); leitura.dir = conf.direitaEsquerda ? -1 : 1; leitura.pintar(); $('regua').style.direction = conf.direitaEsquerda ? 'rtl' : ''; };
+  const refaz = () => { leitura.ligado = conf.balao; leitura.quadros = conf.quadro; leitura.qualidade = conf.qualidade; leitura.fecharBalao(); if (leitura.quadro) leitura.sairQuadro(); leitura.dir = conf.direitaEsquerda ? -1 : 1; leitura.paginas.forEach((p) => { if (p.tela) leitura.preparar(p); }); leitura.pintar(); $('regua').style.direction = conf.direitaEsquerda ? 'rtl' : ''; };
   abrirFolha(el('h2', { textContent: 'Leitura' }), chaveLiga('Ampliar o balão com um toque', 'balao', refaz), chaveLiga('Ampliar o quadro com um toque', 'quadro', refaz), chaveLiga('Ler da direita para a esquerda (mangá)', 'direitaEsquerda', refaz), campoQualidade(refaz),
     el('p', { className: 'nota', textContent: 'Toque no topo da tela para ver estes controles. Balão ou quadro que não abre com um toque? Segure o dedo no lugar ou use a pinça para dar zoom.' }), el('div', { className: 'pe' }, bt('Fechar', 'cheio', () => folha.close())));
 };

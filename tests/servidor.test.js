@@ -73,14 +73,19 @@ test('pintura não é balão; legenda chapada sobre pintura é', () => { // caso
   for (const [x, y, w, h] of L) { const b = acharBalao(d, x + w / 2, y + h / 2); assert.ok(b && Math.abs(b.w - w) < 12 && Math.abs(b.h - h) < 12, `legenda ${x},${y}`); }
   for (let y = 12; y < 1100; y += 41) for (let x = 12; x < 733; x += 41) if (!dentro(x, y)) assert.ok(!acharBalao(d, x, y), `falso balão em ${x},${y}`);
 });
-test('balões emendados e com ponta comprida: abre só o tocado', () => { // caso real relatado
+test('balões emendados e com ponta comprida: abre o conjunto inteiro', () => { // caso real relatado
   const c = createCanvas(733, 1100), g = c.getContext('2d'), f = g.createLinearGradient(0, 0, 733, 1100); f.addColorStop(0, '#16404f'); f.addColorStop(1, '#6fb7c4'); g.fillStyle = f; g.fillRect(0, 0, 733, 1100);
-  const B = [[450, 200, 125, 65], [440, 335, 125, 80], [320, 455, 65, 42]];
-  const forma = () => { g.beginPath(); for (const [x, y, a, b] of B) { g.moveTo(x + a, y); g.ellipse(x, y, a, b, 0, 0, 7); } g.moveTo(262, 440); g.lineTo(20, 410); g.lineTo(262, 462); g.closePath(); };
+  const B = [[450, 200, 125, 65], [440, 335, 125, 80], [345, 420, 65, 42]];
+  const forma = () => { g.beginPath(); for (const [x, y, a, b] of B) { g.moveTo(x + a, y); g.ellipse(x, y, a, b, 0, 0, 7); } g.moveTo(290, 405); g.lineTo(20, 380); g.lineTo(290, 430); g.closePath(); };
   forma(); g.strokeStyle = '#000'; g.lineWidth = 5; g.stroke(); g.fillStyle = '#fff'; forma(); g.fill();
   g.fillStyle = '#111'; for (const [x, y, a] of B) for (let l = -1; l <= 1; l++) for (let i = 0; i < a / 6; i++) g.fillRect(x - a * 0.65 + i * 8, y + l * 16 - 5, 5, 10);
   const d = g.getImageData(0, 0, 733, 1100);
-  for (const [x, y, a, b] of B) { const r = acharBalao(d, x, y + 7); assert.ok(r, `não achou ${x},${y}`); assert.ok(Math.abs(r.w - 2 * a) < 45 && Math.abs(r.h - 2 * b) < 40, `${r.w}x${r.h} esperado ${2 * a}x${2 * b}`); }
+  for (const [x, y] of B) { const r = acharBalao(d, x, y + 7); assert.ok(r, `não achou ${x},${y}`); for (const [p, q] of B) assert.ok(r.mascara[(q - r.y) * r.w + p - r.x], `faltou a fala em ${p},${q}`); assert.ok(r.texto.h > 250 && r.texto.w > 200); }
+});
+test('fala curta com as letras coladas abre; boca em rosto não', () => {
+  const c = createCanvas(733, 1100), g = c.getContext('2d'); g.fillStyle = '#6a8a9a'; g.fillRect(0, 0, 733, 1100); g.lineWidth = 2; g.strokeStyle = '#000';
+  for (const [y, cor] of [[200, '#fff'], [500, '#e8b48a']]) { g.fillStyle = cor; g.beginPath(); g.ellipse(300, y, 34, 19, 0, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#111'; g.fillRect(280, y - 3, 40, 7); g.fillStyle = cor; for (let i = 0; i < 8; i++) g.fillRect(283 + i * 5, y - 3, 1, 4); }
+  const d = g.getImageData(0, 0, 733, 1100); assert.ok(acharBalao(d, 300, 188)); assert.ok(!acharBalao(d, 300, 488));
 });
 test('balão preto com letra branca', () => {
   const c = createCanvas(700, 1000), g = c.getContext('2d'); g.fillStyle = '#c33'; g.fillRect(0, 0, 700, 1000);
