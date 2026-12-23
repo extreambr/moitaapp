@@ -67,6 +67,13 @@ async function abrirZip(blob) {
       g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, c.width, c.height); im.close();
       return c;
     },
+    /** pedaço da página (frações) lido do arquivo original, com `larg` pixels de largura */
+    async recorte(i, q, larg) {
+      const im = await createImageBitmap(await ent[i].getData(new BlobWriter(tipo(ent[i].filename))));
+      const sw = q.w * im.width, sh = q.h * im.height, c = tela(larg, (larg * sh) / sw), g = c.getContext('2d');
+      g.imageSmoothingQuality = 'high'; g.drawImage(im, q.x * im.width, q.y * im.height, sw, sh, 0, 0, c.width, c.height); im.close();
+      return c;
+    },
     fechar: () => zip.close(),
   };
 }
@@ -87,6 +94,13 @@ async function abrirPdf(blob) {
       const p = await pdf.getPage(i + 1), v1 = p.getViewport({ scale: 1 });
       const v = p.getViewport({ scale: Math.min(1800 / v1.width, LADO_MAX / v1.height) });
       const c = tela(v.width, v.height);
+      await p.render({ canvas: c, viewport: v }).promise; p.cleanup();
+      return c;
+    },
+    async recorte(i, q, larg) { // no PDF, desenha de novo no tamanho final
+      const p = await pdf.getPage(i + 1), v1 = p.getViewport({ scale: 1 }), scale = larg / (q.w * v1.width);
+      const v = p.getViewport({ scale, offsetX: -q.x * v1.width * scale, offsetY: -q.y * v1.height * scale });
+      const c = tela(larg, q.h * v1.height * scale);
       await p.render({ canvas: c, viewport: v }).promise; p.cleanup();
       return c;
     },

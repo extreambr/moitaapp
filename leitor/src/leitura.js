@@ -7,9 +7,9 @@ const reduz = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 const lim = (v, a, b) => Math.min(b, Math.max(a, v));
 
 export class Leitura {
-  constructor(raiz, { aoMudar, aoTocar }) {
-    this.raiz = raiz; this.aoMudar = aoMudar; this.aoTocar = aoTocar;
-    this.paginas = new Map(); this.dedos = new Map(); this.livro = null; this.ligado = true; this.quadros = true; this.quadro = null;
+  constructor(raiz, { aoMudar, aoTocar, aoLarga }) {
+    this.raiz = raiz; this.aoMudar = aoMudar; this.aoTocar = aoTocar; this.aoLarga = aoLarga;
+    this.paginas = new Map(); this.dedos = new Map(); this.livro = null; this.ligado = true; this.quadros = true; this.quadro = null; this.qualidade = 'alta';
     this.veu = raiz.querySelector('.veu');
     const o = { passive: false };
     raiz.addEventListener('pointerdown', (e) => this.desce(e), o);
@@ -20,7 +20,7 @@ export class Leitura {
       if (e.ctrlKey) this.zoomEm(this.z.s * Math.exp(-e.deltaY / 200), e.clientX, e.clientY);
       else if (this.z.s > 1.01) { this.z.x -= e.deltaX; this.z.y -= e.deltaY; this.pintar(); } }, o);
     raiz.addEventListener('contextmenu', (e) => e.preventDefault());
-    addEventListener('resize', () => { if (this.livro) { this.fecharBalao(); this.zerar(); this.pintar(); } });
+    addEventListener('resize', () => { if (!this.livro) return; const q = this.quadro; this.fecharBalao(); this.zerar(); if (q) { this.volta = null; this.focar(q); } this.pintar(); });
   }
   abrir(livro, pagina, direitaEsquerda) {
     this.fechar(); this.soltarQuadro(); this.livro = livro; this.dir = direitaEsquerda ? -1 : 1;
@@ -72,7 +72,7 @@ export class Leitura {
       st.width = `${m.w}px`; st.height = `${m.h}px`;
       if (k === this.i) {
         const mx = Math.max(0, (m.w * this.z.s - m.W) / 2), my = Math.max(0, (m.h * this.z.s - m.H) / 2);
-        this.z.x = lim(this.z.x, -mx, mx); this.z.y = lim(this.z.y, -my, my); this.folga = mx;
+        if (!this.quadro) { this.z.x = lim(this.z.x, -mx, mx); this.z.y = lim(this.z.y, -my, my); } this.folga = mx;
         st.transform = `translate(${this.z.x}px,${this.z.y}px) scale(${this.z.s})`;
         this.posicionarFoco(m);
       } else st.transform = '';
@@ -123,7 +123,7 @@ export class Leitura {
     if (this.atual?.tela) this.atual.tela.style.transition = '';
     if (!g.mexeu && Math.hypot(dx, dy) > 10) { g.mexeu = true; clearTimeout(this.segura); if (!g.usado) this.fecharBalao(); }
     if (!g.mexeu || g.usado) return;
-    if (this.z.s > 1.01) {
+    if (this.z.s > 1.01 && !this.quadro) {
       const quer = g.zx + dx; this.z.x = quer; this.z.y = g.zy + dy;
       const passou = quer - lim(quer, -this.folga, this.folga); // puxou além da borda: vira a página
       this.dx = Math.abs(passou) > 24 && Math.abs(dx) > Math.abs(dy) * 1.5 ? passou * 0.6 : 0;
@@ -172,18 +172,24 @@ export class Leitura {
     const a = this.analisar(p), b = acharQuadro(a, u * a.width, v * a.height); if (!b) return false;
     const q = { x: b.x / a.width, y: b.y / a.height, w: b.w / a.width, h: b.h / a.height }, at = this.quadro;
     if (at && Math.abs(at.x - q.x) + Math.abs(at.y - q.y) + Math.abs(at.w - q.w) + Math.abs(at.h - q.h) < 0.04) return false; // o mesmo: fecha
-    const m = this.medidas(t), cabe = Math.min((m.W * 0.97) / (q.w * m.w), (m.H * 0.94) / (q.h * m.h));
-    // quadro largo com o celular em pé quase não cresce: amplia mais, em volta de onde tocou, e dá para arrastar
-    const s = lim(cabe < 1.6 ? Math.min(1.9, (m.H * 0.94) / (q.h * m.h)) : cabe, 1, 6);
-    if (s <= this.z.s + 0.05 && !at && s < 1.1) return false;
-    const meio = (ini, tam, toque, tela, pagina) => { // centro, em fração da página
-      const meia = tela / (2 * pagina * s); return tam / 2 <= meia ? ini + tam / 2 : lim(toque, ini + meia, ini + tam - meia);
-    };
-    const cx = meio(q.x, q.w, u, m.W, m.w), cy = meio(q.y, q.h, v, m.H, m.h);
     const volta = at ? this.volta : { ...this.z };
-    this.soltarQuadro(); this.quadro = q; this.volta = volta;
-    this.foco = document.createElement('div'); this.foco.className = 'foco'; p.el.append(this.foco);
-    this.z = { s, x: (0.5 - cx) * m.w * s, y: (0.5 - cy) * m.h * s }; this.deslizar(t); this.pintar(); return true;
+    this.soltarQuadro(); this.volta = volta; this.deslizar(t); this.focar(q); this.pintar(); return true;
+  }
+  /** Enquadra a cena inteira, centralizada; o resto da página fica preto. */
+  focar(q) {
+    const p = this.atual, t = p?.tela; if (!t) return;
+    const m = this.medidas(t), s = Math.min((m.W * 0.98) / (q.w * m.w), (m.H * 0.96) / (q.h * m.h), 6);
+    this.quadro = q; this.z = { s, x: (0.5 - q.x - q.w / 2) * m.w * s, y: (0.5 - q.y - q.h / 2) * m.h * s };
+    const f = this.foco = document.createElement('div'); f.className = 'foco'; p.el.append(f);
+    const larg = q.w * m.w * s; if (m.H > m.W && s < 1.35) this.aoLarga?.();
+    this.emAlta(q, larg).then((c) => { if (c && this.foco === f) f.append(c); });
+  }
+  // Pedaço da página relido do arquivo original no tamanho em que vai aparecer. null: fica a imagem da tela
+  async emAlta(q, larg) {
+    if (this.qualidade === 'rapida' || !this.livro.recorte) return null;
+    const dpr = Math.min(3, devicePixelRatio || 1), px = Math.round(Math.min(larg * dpr, 3000, 3000 * Math.max(1, larg / ((q.h / q.w) * larg * (this.atual.tela.height / this.atual.tela.width)))));
+    try { const c = await this.livro.recorte(this.i, q, px); if (this.qualidade === 'nitida') realcar(c); return c; }
+    catch (e) { console.warn('Sem recorte em alta:', e); return null; }
   }
   deslizar(t) { if (reduz()) return; t.style.transition = 'transform .22s cubic-bezier(.2,.8,.3,1)'; clearTimeout(this.fimDesliza); this.fimDesliza = setTimeout(() => { t.style.transition = ''; }, 240); }
   posicionarFoco(m) {
@@ -223,8 +229,13 @@ export class Leitura {
     const dpr = Math.min(3, devicePixelRatio || 1), c = document.createElement('canvas');
     c.className = 'balao'; c.width = Math.round(lw * amplia * dpr); c.height = Math.round(lh * amplia * dpr);
     const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
-    g.drawImage(m, 0, 0, c.width, c.height); g.globalCompositeOperation = 'source-in';
-    g.drawImage(t, (b.x - borda) * k, (b.y - borda) * k, mw * k, mh * k, 0, 0, c.width, c.height);
+    const preencher = (fonte, sx, sy, sw, sh) => {
+      g.globalCompositeOperation = 'copy'; g.drawImage(m, 0, 0, c.width, c.height); g.globalCompositeOperation = 'source-in';
+      g.drawImage(fonte, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    };
+    preencher(t, (b.x - borda) * k, (b.y - borda) * k, mw * k, mh * k);
+    this.emAlta({ x: (b.x - borda) / a.width, y: (b.y - borda) / a.height, w: mw / a.width, h: mh / a.height }, lw * amplia)
+      .then((f) => { if (f && this.balao === c) preencher(f, 0, 0, f.width, f.height); });
 
     const R = this.raiz.getBoundingClientRect();
     const fw = lw * amplia, fh = lh * amplia;
@@ -238,4 +249,16 @@ export class Leitura {
     if (!reduz()) c.animate([{ transform: `translate(${ox - px}px,${oy - py}px) scale(${1 / amplia})` }, { transform: 'none' }], { duration: 170, easing: 'cubic-bezier(.2,.8,.3,1)' });
   }
   fecharBalao() { if (!this.balao) return; this.balao.remove(); this.balao = null; this.raiz.classList.remove('com-balao'); }
+}
+
+// Realça as letras: aumenta a diferença entre cada ponto e a média da vizinhança
+function realcar(c) {
+  const g = c.getContext('2d'), w = c.width, h = c.height, im = g.getImageData(0, 0, w, h), d = im.data;
+  const b = document.createElement('canvas'); b.width = w; b.height = h; const bg = b.getContext('2d', { willReadFrequently: true });
+  const r = Math.max(1, Math.round(w / 500)), f = document.createElement('canvas'); f.width = Math.max(1, Math.round(w / (r * 2))); f.height = Math.max(1, Math.round(h / (r * 2)));
+  const fg = f.getContext('2d'); fg.imageSmoothingQuality = bg.imageSmoothingQuality = 'high';
+  fg.drawImage(c, 0, 0, f.width, f.height); bg.drawImage(f, 0, 0, w, h);
+  const m = bg.getImageData(0, 0, w, h).data;
+  for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) { const v = d[i + k] + (d[i + k] - m[i + k]) * 0.8; d[i + k] = (v - 128) * 1.08 + 128; }
+  g.putImageData(im, 0, 0);
 }

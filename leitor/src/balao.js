@@ -17,23 +17,23 @@ export function acharBalao(img, px, py) {
   }
   const total = (x1 - x0 + 1) * (y1 - y0 + 1);
   const cores = [...caixas.values()].sort((a, b) => b[0] - a[0]).slice(0, 3).filter((c, i) => !i || c[0] > total * 0.12);
-  for (const m of cores) { // em texto denso a cor mais comum pode ser a da letra: tenta também a segunda
-    const b = tentarCor(img, m, px, py, x0, x1, y0, y1);
+  for (const T of [46, 24]) for (const m of cores) { // em texto denso a cor mais comum pode ser a da letra: tenta também a segunda
+    const b = tentarCor(img, m, T, px, py, x0, x1, y0, y1);
     if (b) return b;
   }
   return null;
 }
 
-function tentarCor({ data, width: w, height: h }, m, px, py, x0, x1, y0, y1) {
+function tentarCor({ data, width: w, height: h }, m, T, px, py, x0, x1, y0, y1) {
   const N = w * h;
-  const cr = m[1] / m[0], cg = m[2] / m[0], cb = m[3] / m[0], T = 46;
+  const cr = m[1] / m[0], cg = m[2] / m[0], cb = m[3] / m[0]; // T: tolerância de cor; a menor separa legenda clara de fundo claro
 
   const base = new Uint8Array(N);
   for (let i = 0, j = 0; i < N; i++, j += 4)
     base[i] = Math.abs(data[j] - cr) < T && Math.abs(data[j + 1] - cg) < T && Math.abs(data[j + 2] - cb) < T ? 1 : 0;
 
   // contorno falhado deixa a cor vazar: repete engrossando os traços até fechar
-  for (const r of [0, 1, 2, 3, 5]) {
+  for (const r of T > 30 ? [0, 1, 2, 3, 5] : [0, 1]) {
     let livre = r ? encolher(base, w, h, r) : base;
     let reg = null;
     for (let t = 0; t < 8; t++) { // o miolo de um "a" ou "o" também tem a cor do fundo: pula e tenta o vizinho
@@ -47,7 +47,7 @@ function tentarCor({ data, width: w, height: h }, m, px, py, x0, x1, y0, y1) {
     }
     if (!reg) continue;
     if (r) recuperar(reg, base, w, h, r);
-    const b = conferir(reg, w, h, px, py);
+    const b = conferir(reg, w, h, px, py, data, T < 30);
     if (b !== 'forma') return b; // fechou direito: ou é balão ou não é. Forma estranha: tenta engrossar mais
   }
   return null;
@@ -96,7 +96,7 @@ function recuperar(reg, base, w, h, r) {
     for (const i of novos) reg[i] = 1;
   }
 }
-function conferir(reg, w, h, px, py) {
+function conferir(reg, w, h, px, py, data, soLegenda) {
   let x0 = w, x1 = -1, y0 = h, y1 = -1, area = 0;
   for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) if (reg[i]) {
     area++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
@@ -124,10 +124,14 @@ function conferir(reg, w, h, px, py) {
   for (let i = 0; i < c.length; i++) if (c[i] === 0) { const n = preencher(i, 3); tinta += n; if (n > 3) { letras++; furos.push(caixa); } if (n > maior) maior = n; }
   const cheia = area + tinta, pag = w * h;
   if (cheia < pag * 0.0012 || cheia > pag * 0.25) return null;
+  if (soLegenda && cheia / ((bw - 2) * (bh - 2)) < 0.88) return null; // tolerância fina: só caixa de legenda
   if (cheia / (bw * bh) < 0.4) return 'forma';                      // recortado demais para ser balão
   if (letras < 2 || tinta < cheia * 0.02 || tinta > cheia * 0.62) return null; // sem texto dentro
   if (!temEscrita(furos)) return null; // olhos e boca não são texto
   if (maior > cheia * 0.3) return null;                           // um desenho dentro, não letras
+  if (!corLisa(reg, w, x0, x1, y0, y1, data)) return null;        // pintura, pele, céu: balão tem cor chapada
+  if (cheia / areaConvexa(c, bw, bh) < 0.78) return null;         // contorno irregular: é pedaço de desenho
+  if (!tintaForte(c, bw, bh, x0 - 1, y0 - 1, w, reg, data)) return null;
   const tx = px - x0 + 1, ty = py - y0 + 1;                       // o toque precisa ter sido dentro
   if (tx < 0 || ty < 0 || tx >= bw || ty >= bh || c[ty * bw + tx] === 2) return null;
   for (let i = 0; i < c.length; i++) c[i] = c[i] === 2 ? 0 : 1;
@@ -148,4 +152,42 @@ function temEscrita(furos) {
   }
   const boas = linhas.filter((l) => l.x1 - l.x0 + 1 > l.alt * 1.3);
   return boas.some((l) => l.n >= 2) || boas.length >= 2;
+}
+
+// quase todos os pontos do fundo do balão têm a mesma cor
+function corLisa(reg, w, x0, x1, y0, y1, d) {
+  const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)]; let n = 0;
+  const cada = (f) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (reg[y * w + x]) f((y * w + x) * 4); };
+  cada((i) => { n++; for (let c = 0; c < 3; c++) hist[c][d[i + c]]++; });
+  const med = hist.map((h) => { let s = 0, v = 0; while ((s += h[v]) < n / 2) v++; return v; });
+  let perto = 0; cada((i) => { if (Math.abs(d[i] - med[0]) < 20 && Math.abs(d[i + 1] - med[1]) < 20 && Math.abs(d[i + 2] - med[2]) < 20) perto++; });
+  if (perto < n * 0.78) return false;
+  // sombreado: a média de cada pedaço muda de um canto para outro; no balão ela é igual em todos
+  const G = 5, cel = Array.from({ length: G * G }, () => [0, 0, 0, 0]);
+  const miolo = (n) => reg[n] && reg[n - 2] && reg[n + 2] && reg[n - 2 * w] && reg[n + 2 * w]; let dentro = 0; // longe das letras, que borram a cor em volta
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (miolo(y * w + x)) {
+    dentro++;
+    const i = (y * w + x) * 4, c = cel[Math.min(G - 1, ((y - y0) * G / (y1 - y0 + 1)) | 0) * G + Math.min(G - 1, ((x - x0) * G / (x1 - x0 + 1)) | 0)];
+    c[0]++; c[1] += d[i]; c[2] += d[i + 1]; c[3] += d[i + 2];
+  }
+  const cheias = cel.filter((c) => c[0] > (dentro / (G * G)) * 0.35);
+  return cheias.filter((c) => [1, 2, 3].every((k) => Math.abs(c[k] / c[0] - med[k - 1]) < 11)).length >= cheias.length * 0.85;
+}
+// área do contorno esticado em volta da forma (como um elástico)
+function areaConvexa(c, bw, bh) {
+  const p = [];
+  for (let y = 0; y < bh; y++) { let a = -1, b = -1; for (let x = 0; x < bw; x++) if (c[y * bw + x] !== 2) { if (a < 0) a = x; b = x; } if (a >= 0) p.push([a, y], [b + 1, y], [a, y + 1], [b + 1, y + 1]); }
+  p.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const meia = (l) => { const h = []; for (const q of l) { while (h.length > 1 && (h.at(-1)[0] - h.at(-2)[0]) * (q[1] - h.at(-2)[1]) - (h.at(-1)[1] - h.at(-2)[1]) * (q[0] - h.at(-2)[0]) <= 0) h.pop(); h.push(q); } h.pop(); return h; };
+  const h = [...meia(p), ...meia(p.reverse())]; let s = 0;
+  for (let i = 0; i < h.length; i++) { const a = h[i], b = h[(i + 1) % h.length]; s += a[0] * b[1] - b[0] * a[1]; }
+  return Math.abs(s) / 2 || 1;
+}
+// letra contrasta bem com o fundo
+function tintaForte(c, bw, bh, ox, oy, w, reg, d) {
+  let f = [0, 0, 0], n = 0, forte = 0, t = 0;
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) if (c[y * bw + x] === 1) { const i = ((y + oy) * w + x + ox) * 4; f[0] += d[i]; f[1] += d[i + 1]; f[2] += d[i + 2]; n++; }
+  f = f.map((v) => v / n);
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) if (c[y * bw + x] === 3) { const i = ((y + oy) * w + x + ox) * 4; t++; if (Math.abs(d[i] - f[0]) + Math.abs(d[i + 1] - f[1]) + Math.abs(d[i + 2] - f[2]) > 240) forte++; }
+  return forte > t * 0.3;
 }

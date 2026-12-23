@@ -11,7 +11,7 @@ const chave = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').
 const noApp = Boolean(window.AppAndroid);
 
 let livros = [], prateleiras = [], catalogo = { prateleiras: [] }, erroRede = '';
-let conf = { interna: true, externa: true, balao: true, quadro: true, direitaEsquerda: false };
+let conf = { interna: true, externa: true, balao: true, quadro: true, qualidade: 'alta', direitaEsquerda: false };
 const capas = new Map(); // id -> objectURL
 
 /* ---------- utilidades ---------- */
@@ -250,8 +250,13 @@ function campoPasta() {
   aoMudarPasta = pinta; pinta();
   return el('label', {}, 'Pasta dos quadrinhos baixados', s);
 }
+function campoQualidade(depois) {
+  const s = el('select', {}, ...[['alta', 'Alta (padrão)'], ['nitida', 'Alta com letras realçadas'], ['rapida', 'Rápida, para celular mais lento']].map(([value, textContent]) => el('option', { value, textContent })));
+  s.value = conf.qualidade; s.onchange = () => tentar(async () => { conf.qualidade = s.value; await salvarConf(); depois?.(); });
+  return el('label', {}, 'Qualidade do zoom', s);
+}
 function abrirAjustes() {
-  abrirFolha(el('h2', { textContent: 'Ajustes' }), chaveLiga('Ampliar o balão com um toque', 'balao'), chaveLiga('Ampliar o quadro com um toque', 'quadro'), chaveLiga('Ler da direita para a esquerda (mangá)', 'direitaEsquerda'), campoPasta(),
+  abrirFolha(el('h2', { textContent: 'Ajustes' }), chaveLiga('Ampliar o balão com um toque', 'balao'), chaveLiga('Ampliar o quadro com um toque', 'quadro'), chaveLiga('Ler da direita para a esquerda (mangá)', 'direitaEsquerda'), campoQualidade(), campoPasta(),
     el('div', { className: 'pe' }, bt('Fechar', 'cheio', () => folha.close())));
 }
 
@@ -305,6 +310,7 @@ async function importarUm(a, ext) {
 $('arquivo').onclick = (e) => { if (e.isTrusted) ligando = null; };
 $('arquivo').onchange = (e) => { const f = [...e.target.files], x = ligando; e.target.value = ''; ligando = null; if (folha.open) folha.close(); if (f.length) importar(f, f.length === 1 ? x : null); };
 const comArquivo = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+addEventListener('resize', () => { if (lendo) $('toast').textContent = ''; });
 addEventListener('dragover', (e) => { if (!comArquivo(e)) return; e.preventDefault(); folha.classList.toggle('soltando', folha.open); });
 addEventListener('dragleave', (e) => { if (!e.relatedTarget) folha.classList.remove('soltando'); });
 addEventListener('drop', (e) => {
@@ -321,6 +327,7 @@ addEventListener('drop', (e) => {
 /* ---------- leitura ---------- */
 let lendo = null, trava = null, tGrava;
 const leitura = new Leitura($('palco'), {
+  aoLarga: async () => { if (await B.lerConfig('dicaLarga')) return; toast('Cena larga: vire o celular de lado para ver maior.'); B.gravarConfig('dicaLarga', true); },
   aoTocar: () => $('leitor').classList.toggle('imersivo'),
   aoMudar: (i) => {
     if (!lendo) return; lendo.pagina = i; lendo.lidoEm = Date.now();
@@ -334,7 +341,7 @@ async function ler(l) {
     lendo = l; l.total = livro.total; $('nomeLivro').textContent = l.titulo;
     const r = $('regua'); r.max = l.total; r.disabled = l.total < 2; r.style.direction = conf.direitaEsquerda ? 'rtl' : '';
     $('leitor').hidden = false; $('leitor').classList.add('imersivo'); document.body.style.overflow = 'hidden'; marcarVolta();
-    leitura.ligado = conf.balao; leitura.quadros = conf.quadro; leitura.abrir(livro, l.pagina, conf.direitaEsquerda);
+    leitura.ligado = conf.balao; leitura.quadros = conf.quadro; leitura.qualidade = conf.qualidade; leitura.abrir(livro, l.pagina, conf.direitaEsquerda);
     window.AppAndroid?.tela(true); navigator.wakeLock?.request('screen').then((t) => { trava = t; }).catch(() => {});
     if (!(await B.lerConfig('dica2'))) { toast('Toque em um balão ou em um quadro para ampliar. Toque no topo da tela para ver os controles.'); B.gravarConfig('dica2', true); }
   });
@@ -347,8 +354,8 @@ $('regua').oninput = (e) => { $('contagem').textContent = `${e.target.value} / $
 $('regua').onchange = (e) => leitura.vai(e.target.value - 1);
 $('voltar').onclick = () => history.back();
 $('opcoesLivro').onclick = () => {
-  const refaz = () => { leitura.ligado = conf.balao; leitura.quadros = conf.quadro; leitura.fecharBalao(); if (leitura.quadro) leitura.sairQuadro(); leitura.dir = conf.direitaEsquerda ? -1 : 1; leitura.pintar(); $('regua').style.direction = conf.direitaEsquerda ? 'rtl' : ''; };
-  abrirFolha(el('h2', { textContent: 'Leitura' }), chaveLiga('Ampliar o balão com um toque', 'balao', refaz), chaveLiga('Ampliar o quadro com um toque', 'quadro', refaz), chaveLiga('Ler da direita para a esquerda (mangá)', 'direitaEsquerda', refaz),
+  const refaz = () => { leitura.ligado = conf.balao; leitura.quadros = conf.quadro; leitura.qualidade = conf.qualidade; leitura.fecharBalao(); if (leitura.quadro) leitura.sairQuadro(); leitura.dir = conf.direitaEsquerda ? -1 : 1; leitura.pintar(); $('regua').style.direction = conf.direitaEsquerda ? 'rtl' : ''; };
+  abrirFolha(el('h2', { textContent: 'Leitura' }), chaveLiga('Ampliar o balão com um toque', 'balao', refaz), chaveLiga('Ampliar o quadro com um toque', 'quadro', refaz), chaveLiga('Ler da direita para a esquerda (mangá)', 'direitaEsquerda', refaz), campoQualidade(refaz),
     el('p', { className: 'nota', textContent: 'Toque no topo da tela para ver estes controles. Balão ou quadro que não abre com um toque? Segure o dedo no lugar ou use a pinça para dar zoom.' }), el('div', { className: 'pe' }, bt('Fechar', 'cheio', () => folha.close())));
 };
 addEventListener('keydown', (e) => {

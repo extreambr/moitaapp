@@ -59,6 +59,20 @@ test('balão com contorno falhado e JPEG ruim', async () => {
   const { img, k } = await pagina(2, (g) => { g.fillStyle = '#fff'; const e = 733 / 1200; g.fillRect(1085 * e, 226 * e, 12 * e, 7 * e); });
   assert.ok(acharBalao(img, 800 * k, 230 * k));
 });
+test('pintura não é balão; legenda chapada sobre pintura é', () => { // caso real relatado
+  const c = createCanvas(733, 1100), g = c.getContext('2d'); let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  g.fillStyle = '#fff'; g.fillRect(0, 0, 733, 1100);
+  for (const [x, y, w, h] of [[25, 25, 683, 300], [25, 345, 683, 330], [25, 695, 683, 380]]) { g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+    const f = g.createLinearGradient(x, y, x + w, y + h); f.addColorStop(0, '#dfe8b8'); f.addColorStop(0.5, '#8ea24a'); f.addColorStop(1, '#1d2c1c'); g.fillStyle = f; g.fillRect(x, y, w, h);
+    for (let i = 0; i < 14; i++) { const cx = x + rnd() * w, cy = y + rnd() * h, r = 30 + rnd() * 80, q = g.createRadialGradient(cx - r / 3, cy - r / 3, 4, cx, cy, r); q.addColorStop(0, '#f1cf9e'); q.addColorStop(1, '#a0703c'); g.fillStyle = q; g.strokeStyle = '#2a1c10'; g.lineWidth = 2; g.beginPath(); g.ellipse(cx, cy, r, r * 0.5, rnd() * 3, 0, 7); g.fill(); g.stroke();
+      for (let k = 0; k < 12; k++) { g.beginPath(); const a = cx - r / 2 + rnd() * r, b = cy - r / 4 + rnd() * r / 2; g.moveTo(a, b); g.lineTo(a + 8, b + 5); g.stroke(); } }
+    for (let i = 0; i < 300; i++) { g.fillStyle = '#e8eeb0'; g.fillRect(x + rnd() * w, y + rnd() * h, 1.5, 1.5); } g.restore(); }
+  const L = [[60, 50, 130, 44], [300, 370, 150, 50], [500, 720, 140, 60]];
+  for (const [x, y, w, h] of L) { g.fillStyle = '#f7dcc4'; g.fillRect(x, y, w, h); g.strokeStyle = '#1a120c'; g.lineWidth = 2; g.strokeRect(x, y, w, h); g.fillStyle = '#1a120c'; for (let l = 0; l < 2; l++) for (let i = 0; i < 10; i++) g.fillRect(x + 14 + i * 10, y + 10 + l * 16, 6, 10); }
+  const d = g.getImageData(0, 0, 733, 1100), dentro = (x, y) => L.some(([a, b, w, h]) => x > a - 4 && x < a + w + 4 && y > b - 4 && y < b + h + 4);
+  for (const [x, y, w, h] of L) { const b = acharBalao(d, x + w / 2, y + h / 2); assert.ok(b && Math.abs(b.w - w) < 12 && Math.abs(b.h - h) < 12, `legenda ${x},${y}`); }
+  for (let y = 12; y < 1100; y += 41) for (let x = 12; x < 733; x += 41) if (!dentro(x, y)) assert.ok(!acharBalao(d, x, y), `falso balão em ${x},${y}`);
+});
 test('balão preto com letra branca', () => {
   const c = createCanvas(700, 1000), g = c.getContext('2d'); g.fillStyle = '#c33'; g.fillRect(0, 0, 700, 1000);
   g.fillStyle = '#000'; g.beginPath(); g.ellipse(350, 300, 130, 70, 0, 0, 7); g.fill();

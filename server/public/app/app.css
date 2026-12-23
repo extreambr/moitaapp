@@ -34,7 +34,7 @@ section h2{font-size:26px;padding:0 16px 10px}
 .grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:18px 14px;padding:18px 16px 0;align-items:end}.grade .gibi{width:auto}
 .pasta>button{position:relative}.pasta .capa{box-shadow:4px -4px 0 -1px var(--papel),4px -4px 0 0 var(--tinta)}
 .pasta b{position:absolute;left:0;right:0;bottom:0;background:var(--ciano);color:#00141d;padding:9px;font:800 19px/1.02 "Barlow Condensed",sans-serif;overflow-wrap:anywhere}
-.foco{position:absolute;box-shadow:0 0 0 200vmax #000b;pointer-events:none;animation:foco .22s ease-out}@keyframes foco{from{opacity:0}}
+.foco{position:absolute;box-shadow:0 0 0 200vmax #000;pointer-events:none;animation:foco .22s ease-out}.foco canvas{width:100%;height:100%;display:block}@keyframes foco{from{opacity:0}}
 dialog textarea{font:16px/1.4 Barlow,sans-serif;width:100%;margin-top:6px;padding:9px 12px;border:2px solid var(--tinta);background:var(--papel);color:var(--tinta);border-radius:4px;resize:vertical}
 section h2 small{font:500 15px Barlow,sans-serif;color:var(--meio);margin-left:6px}
 .fila{display:flex;gap:14px;overflow-x:auto;padding:8px 16px 0;scroll-padding-left:16px;scroll-snap-type:x proximity;scrollbar-width:none;align-items:flex-end}
