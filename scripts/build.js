@@ -9,6 +9,8 @@ const mod = (...p) => de('node_modules', ...p), saida = de('server/public/app');
 fs.rmSync(saida, { recursive: true, force: true }); fs.mkdirSync(saida, { recursive: true });
 await build({ entryPoints: [de('leitor/src/app.js')], outfile: path.join(saida, 'app.js'), bundle: true, format: 'esm', minify: true, target: 'chrome100', legalComments: 'none',
   external: ['module', 'fs', 'path', 'url'], define: { 'process.env.NODE_ENV': '"production"' } });
+const { version } = JSON.parse(fs.readFileSync(de('package.json')));
+fs.writeFileSync(path.join(saida, 'app.js'), fs.readFileSync(path.join(saida, 'app.js'), 'utf8').replace('__VERSAO_APP__', version));
 await build({ entryPoints: [de('leitor/src/capa-admin.js')], outfile: de('server/public/admin/capa.js'), bundle: true, format: 'esm', minify: true, target: 'chrome100', legalComments: 'none',
   external: ['module', 'fs', 'path', 'url'], define: { 'process.env.NODE_ENV': '"production"' } });
 for (const f of ['index.html', 'app.css', 'config.js', 'manifest.webmanifest']) fs.copyFileSync(de('leitor', f), path.join(saida, f));

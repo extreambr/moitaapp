@@ -140,7 +140,10 @@ function conferir(reg, w, h, px, py, data, soLegenda) {
   if (cheia / (cw * ch) < 0.4) return 'forma';                    // recortado demais para ser balão
   if (letras.length < 2 || tinta < cheia * 0.02 || tinta > cheia * 0.62) return null; // sem texto dentro
   if (!temEscrita(letras)) return null;                           // olhos e boca não são texto
-  if (Math.max(...meus.map((f) => f[4])) > cheia * 0.14) return null; // um desenho ou uma legenda inteira dentro, não letras
+  // um desenho ou uma legenda inteira dentro, não letras (linha de texto com as letras coladas é comprida e baixa)
+  if (meus.some((f) => f[4] > cheia * 0.14 && f[2] - f[0] + 1 < (f[3] - f[1] + 1) * 3.5)) return null;
+  const tb = letras.reduce((t, f) => [Math.min(t[0], f[0]), Math.min(t[1], f[1]), Math.max(t[2], f[2]), Math.max(t[3], f[3])], [bw, bh, 0, 0]);
+  if (letras.reduce((t, f) => t + f[4], 0) < (tb[2] - tb[0] + 1) * (tb[3] - tb[1] + 1) * 0.2) return null; // riscos espalhados, não um bloco de texto
   const meu = new Uint8Array(w * h);
   for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) if (c[y * bw + x] === 1) meu[(y + y0 - 1) * w + x + x0 - 1] = 1;
   if (!corLisa(meu, w, a0 + x0 - 1, a1 + x0 - 1, b0 + y0 - 1, b1 + y0 - 1, data)) return null; // pintura, pele, céu: balão tem cor chapada
@@ -149,7 +152,6 @@ function conferir(reg, w, h, px, py, data, soLegenda) {
 
   const mascara = new Uint8Array(cw * ch);
   for (let y = b0; y <= b1; y++) for (let x = a0; x <= a1; x++) if (c[y * bw + x] !== 2) mascara[(y - b0 + 1) * cw + x - a0 + 1] = 1;
-  const tb = letras.reduce((t, f) => [Math.min(t[0], f[0]), Math.min(t[1], f[1]), Math.max(t[2], f[2]), Math.max(t[3], f[3])], [bw, bh, 0, 0]);
   const texto = { x: tb[0] - a0 + 1, y: tb[1] - b0 + 1, w: tb[2] - tb[0] + 1, h: tb[3] - tb[1] + 1 }; // relativo à caixa do balão
   return { x: x0 + a0 - 2, y: y0 + b0 - 2, w: cw, h: ch, mascara, texto };
 }
@@ -196,8 +198,30 @@ function separar(c, bw, bh, toque, furos) {
     for (const i of p) for (const k of [i - 1, i + 1, i - bw, i + bw]) if (!perto[k] && dono[k] >= 0 && raiz(dono[k]) === eu) { perto[k] = 1; novo.push(k); }
     p = novo;
   }
+  for (let v = 0; v < 6 && cortarNoPescoco(perto, bw, bh, toque, furos.filter((f) => f[4] > 3)); v++);
   if (!perto[toque]) for (let i = 0; i < N; i++) if (dono[i] >= 0 && raiz(dono[i]) === eu) perto[i] = 1; // tocou na ponta
   return perto;
+}
+
+// Emenda larga: dois blocos de texto com um vão entre eles bem onde o balão estreita. Corta ali, na horizontal.
+function cortarNoPescoco(m, bw, bh, toque, furos) {
+  const meus = furos.filter((f) => m[(((f[1] + f[3]) / 2) | 0) * bw + (((f[0] + f[2]) / 2) | 0)]);
+  const alturas = linhasDe(meus).filter((l) => l.n > 1 || l.x1 - l.x0 > l.alt * 2).map((l) => l.alt).sort((a, b) => a - b);
+  if (alturas.length < 2) return false;
+  const alt = alturas[alturas.length >> 1], cheia = new Uint8Array(bh), larg = new Int32Array(bh);
+  for (const f of meus) for (let y = f[1]; y <= f[3]; y++) cheia[y] = 1;
+  for (let y = 0, i = 0; y < bh; y++) for (let x = 0; x < bw; x++, i++) larg[y] += m[i];
+  const a0 = cheia.indexOf(1), b0 = cheia.lastIndexOf(1), ty = (toque / bw) | 0;
+  for (let y = a0, ini = -1; y <= b0; y++) {
+    if (!cheia[y]) { if (ini < 0) ini = y; continue; }
+    if (ini >= 0 && y - ini >= alt * 1.4) {
+      let k = ini; for (let t = ini; t < y; t++) if (larg[t] < larg[k]) k = t;
+      let cima = 0, baixo = 0; for (let t = 0; t < k; t++) cima = Math.max(cima, larg[t]); for (let t = k; t < bh; t++) baixo = Math.max(baixo, larg[t]);
+      if (larg[k] < Math.min(cima, baixo) * 0.86) { for (let t = 0; t < bh; t++) if (ty < k ? t >= k : t < k) m.fill(0, t * bw, (t + 1) * bw); return true; }
+    }
+    ini = -1;
+  }
+  return false;
 }
 
 // Letras andam em fila, coladas umas nas outras; olhos, bochechas e janelas não.

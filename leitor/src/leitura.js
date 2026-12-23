@@ -1,14 +1,14 @@
 // Tela de leitura: virar página, pinça, e o zoom no balão com um toque.
 import { acharBalao } from './balao.js';
-import { acharQuadro } from './quadro.js';
+import { acharQuadro, listarQuadros } from './quadro.js';
 
 const LADO_ANALISE = 1100;
 const reduz = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 const lim = (v, a, b) => Math.min(b, Math.max(a, v));
 
 export class Leitura {
-  constructor(raiz, { aoMudar, aoTocar, aoLarga }) {
-    this.raiz = raiz; this.aoMudar = aoMudar; this.aoTocar = aoTocar; this.aoLarga = aoLarga;
+  constructor(raiz, { aoMudar, aoTocar, aoLarga, aoFim }) {
+    this.raiz = raiz; this.aoMudar = aoMudar; this.aoTocar = aoTocar; this.aoLarga = aoLarga; this.aoFim = aoFim;
     this.paginas = new Map(); this.dedos = new Map(); this.livro = null; this.ligado = true; this.quadros = true; this.quadro = null; this.qualidade = 'alta';
     this.veu = raiz.querySelector('.veu');
     const o = { passive: false };
@@ -23,7 +23,7 @@ export class Leitura {
     addEventListener('resize', () => { if (!this.livro) return; const q = this.quadro; this.fecharBalao(); this.zerar(); if (q) { this.volta = null; this.focar(q); } this.pintar(); });
   }
   abrir(livro, pagina, direitaEsquerda) {
-    this.fechar(); this.soltarQuadro(); this.livro = livro; this.dir = direitaEsquerda ? -1 : 1;
+    this.fechar(); this.soltarQuadro(); this.cenas = null; this.livro = livro; this.dir = direitaEsquerda ? -1 : 1;
     this.z = { s: 1, x: 0, y: 0 }; this.i = lim(pagina, 0, livro.total - 1); this.dx = 0;
     this.vai(this.i);
   }
@@ -38,7 +38,7 @@ export class Leitura {
     this.i = lim(i, 0, this.livro.total - 1); this.dx = 0;
     for (const [k, p] of this.paginas) if (Math.abs(k - this.i) > 1) { this.soltar(p); this.paginas.delete(k); }
     this.carregar(this.i).then(() => { if (this.livro) { this.carregar(this.i + 1); this.carregar(this.i - 1); } });
-    this.zerar(); this.pintar(); this.aoMudar(this.i);
+    this.zerar(); this.retomarCenas(); this.pintar(); this.aoMudar(this.i);
   }
   async carregar(i) {
     if (!this.livro || i < 0 || i >= this.livro.total || this.paginas.has(i)) return;
@@ -49,7 +49,7 @@ export class Leitura {
       const c = await livro.desenhar(i);
       if (p.morta) { c.width = 0; return; }
       p.tela = c; p.el.replaceChildren(c);
-      if (i === this.i) this.zerar();
+      if (i === this.i) { this.zerar(); this.retomarCenas(); }
       this.pintar();
     } catch (e) { if (!p.morta) p.el.textContent = `Não consegui abrir a página ${i + 1}`; console.error(e); }
   }
@@ -79,6 +79,7 @@ export class Leitura {
     }
   }
   virar(n) { // n: +1 próxima, -1 anterior
+    if (this.quadro) return this.irCena(n);
     this.fecharBalao();
     const alvo = this.i + n;
     if (alvo < 0 || alvo >= this.livro.total || this.virando) { if (!this.virando) { this.dx = 0; this.pintar(true); } return; }
@@ -162,7 +163,7 @@ export class Leitura {
     if (p.analise) return p.analise;
     const t = p.tela, k = Math.min(1, LADO_ANALISE / Math.max(t.width, t.height));
     const c = document.createElement('canvas'); c.width = Math.round(t.width * k); c.height = Math.round(t.height * k);
-    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(t, 0, 0, c.width, c.height);
+    const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(t, 0, 0, c.width, c.height);
     return (p.analise = g.getImageData(0, 0, c.width, c.height));
   }
   quadroEm(x, y) {
@@ -174,6 +175,25 @@ export class Leitura {
     if (at && Math.abs(at.x - q.x) + Math.abs(at.y - q.y) + Math.abs(at.w - q.w) + Math.abs(at.h - q.h) < 0.04) return false; // o mesmo: fecha
     const volta = at ? this.volta : { ...this.z };
     this.soltarQuadro(); this.volta = volta; this.deslizar(t); this.focar(q); this.pintar(); return true;
+  }
+  /** Próxima cena (ou a anterior). No fim da página, segue para a primeira cena da página seguinte. */
+  irCena(n) {
+    this.fecharBalao(); this.dx = 0; const p = this.atual, a = this.analisar(p), l = listarQuadros(a, this.dir < 0), q = this.quadro;
+    const f = (o) => ({ x: o.x / a.width, y: o.y / a.height, w: o.w / a.width, h: o.h / a.height });
+    const comum = (o) => { const z = f(o), c = Math.max(0, Math.min(q.x + q.w, z.x + z.w) - Math.max(q.x, z.x)) * Math.max(0, Math.min(q.y + q.h, z.y + z.h) - Math.max(q.y, z.y)); return c / Math.max(q.w * q.h, z.w * z.h); };
+    let k = -1, m = 0.3; l.forEach((o, i) => { const c = comum(o); if (c > m) { m = c; k = i; } });
+    const alvo = l[k + n];
+    if (k >= 0 && alvo) { const v = this.volta; this.soltarQuadro(); this.volta = v; this.deslizar(p.tela); this.focar(f(alvo)); this.pintar(); return; }
+    const pag = this.i + n;
+    if (pag < 0 || pag >= this.livro.total) { this.pintar(true); this.aoFim?.(n); return; }
+    this.cenas = n > 0 ? 'primeira' : 'ultima'; this.vai(pag);
+  }
+  retomarCenas() { // página nova no modo de cenas: já entra na primeira (ou na última, se está voltando)
+    const p = this.atual; if (!this.cenas || !p?.tela) return;
+    const qual = this.cenas; this.cenas = null; const a = this.analisar(p), l = listarQuadros(a, this.dir < 0);
+    // página de uma cena só: mostra inteira, sem sair do modo
+    const o = l.length ? (qual === 'primeira' ? l[0] : l.at(-1)) : { x: 0, y: 0, w: a.width, h: a.height };
+    this.volta = { ...this.z }; this.focar({ x: o.x / a.width, y: o.y / a.height, w: o.w / a.width, h: o.h / a.height });
   }
   /** Enquadra a cena inteira, centralizada; o resto da página fica preto. */
   focar(q) {

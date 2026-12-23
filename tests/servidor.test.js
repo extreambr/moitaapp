@@ -172,3 +172,9 @@ test('subpastas: árvore, descrição, ciclo, ocultar e excluir', async (t) => {
   s.excluirPrateleira(cu.id); c = s.catalogoPublico().prateleiras.find((p) => p.id === hb.id); assert.equal(c.itens[0].titulo, 'C1');
   s.excluirPrateleira(hb.id); assert.equal(s.tudo().prateleiras.find((p) => p.id === sa.id).paiId, null); assert.equal(s.tudo().soltos.length, 1); assert.ok(vz);
 });
+test('cenas em ordem de leitura, também para mangá', async () => {
+  const { listarQuadros } = await import('../leitor/src/quadro.js'); const { img, k } = await pagina(2);
+  const o = (de) => listarQuadros(img, de).map((q) => [Math.round(q.x / k / 100), Math.round(q.y / k / 100)].join());
+  assert.equal(o(false).length, 4);
+  const e = o(false), d = o(true); assert.deepEqual([d[0], d[1], d[2], d[3]], [e[0], e[2], e[1], e[3]]);
+});

@@ -277,9 +277,11 @@ function campoQualidade(depois) {
   s.value = conf.qualidade; s.onchange = () => tentar(async () => { conf.qualidade = s.value; await salvarConf(); depois?.(); });
   return el('label', {}, 'Qualidade do zoom', s);
 }
+const versao = '__VERSAO_APP__';
 function abrirAjustes() {
   abrirFolha(el('h2', { textContent: 'Ajustes' }), chaveLiga('Ampliar o balão com um toque', 'balao'), chaveLiga('Ampliar o quadro com um toque', 'quadro'), chaveLiga('Ler da direita para a esquerda (mangá)', 'direitaEsquerda'), campoQualidade(), campoPasta(),
-    el('div', { className: 'pe' }, bt('Fechar', 'cheio', () => folha.close())));
+    el('p', { className: 'nota', textContent: `Versão ${versao}` }),
+    el('div', { className: 'pe' }, bt('Ver o tour', 'contorno', () => { folha.close(); tour(); }), bt('Fechar', 'cheio', () => folha.close())));
 }
 
 /* ---------- importar ---------- */
@@ -349,6 +351,7 @@ addEventListener('drop', (e) => {
 /* ---------- leitura ---------- */
 let lendo = null, trava = null, tGrava;
 const leitura = new Leitura($('palco'), {
+  aoFim: (n) => toast(n > 0 ? 'Fim do quadrinho' : 'Esta é a primeira cena'),
   aoLarga: async () => { if (await B.lerConfig('dicaLarga')) return; toast('Cena larga: vire o celular de lado para ver maior.'); B.gravarConfig('dicaLarga', true); },
   aoTocar: () => $('leitor').classList.toggle('imersivo'),
   aoMudar: (i) => {
@@ -365,7 +368,7 @@ async function ler(l) {
     $('leitor').hidden = false; $('leitor').classList.add('imersivo'); document.body.style.overflow = 'hidden'; marcarVolta();
     leitura.ligado = conf.balao; leitura.quadros = conf.quadro; leitura.qualidade = conf.qualidade; leitura.abrir(livro, l.pagina, conf.direitaEsquerda);
     window.AppAndroid?.tela(true); navigator.wakeLock?.request('screen').then((t) => { trava = t; }).catch(() => {});
-    if (!(await B.lerConfig('dica2'))) { toast('Toque em um balão ou em um quadro para ampliar. Toque no topo da tela para ver os controles.'); B.gravarConfig('dica2', true); }
+    if (!(await B.lerConfig('dica2')) && !(await B.lerConfig('tour'))) { toast('Toque em um balão ou em um quadro para ampliar. Toque no topo da tela para ver os controles.'); B.gravarConfig('dica2', true); }
   });
 }
 function fecharLeitor() {
@@ -373,6 +376,7 @@ function fecharLeitor() {
   window.AppAndroid?.tela(false); trava?.release?.().catch(() => {}); trava = null; desenhar();
 }
 $('regua').oninput = (e) => { $('contagem').textContent = `${e.target.value} / ${lendo.total}`; };
+/* arrastar a régua sai do modo de cenas */
 $('regua').onchange = (e) => leitura.vai(e.target.value - 1);
 $('voltar').onclick = () => history.back();
 $('opcoesLivro').onclick = () => {
@@ -381,7 +385,7 @@ $('opcoesLivro').onclick = () => {
     el('p', { className: 'nota', textContent: 'Toque no topo da tela para ver estes controles. Balão ou quadro que não abre com um toque? Segure o dedo no lugar ou use a pinça para dar zoom.' }), el('div', { className: 'pe' }, bt('Fechar', 'cheio', () => folha.close())));
 };
 addEventListener('keydown', (e) => {
-  if (!lendo || folha.open) return;
+  if (!lendo || folha.open || $('tour')) return;
   if (e.key === 'ArrowRight') leitura.virar(leitura.dir); else if (e.key === 'ArrowLeft') leitura.virar(-leitura.dir); else if (e.key === ' ') { e.preventDefault(); leitura.virar(1); } else if (e.key === 'Escape') history.back();
 });
 
@@ -411,9 +415,36 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.receberDoAndroid = (lista) => tentar(async () => {
   const fs = [];
   for (const { nome, url } of lista) { const r = await fetch(url); if (!r.ok) throw new Error('Não consegui receber o arquivo'); fs.push(new File([await r.blob()], nome)); }
-  if (lendo) fecharLeitor();
+  if (lendo) fecharLeitor(); $('tour')?.close();
   await importar(fs); window.AppAndroid?.recebido();
 });
+
+/* ---------- mini tour ---------- */
+const PASSOS = [
+  ['Sua estante', 'Os botões do topo mostram os quadrinhos do aparelho, da biblioteca externa ou os dois juntos.', 'estante'],
+  ['Toque no balão', 'O texto cresce na tela. Outro toque fecha.', 'balao'],
+  ['Toque na cena', 'Ela abre sozinha. Deslize o dedo para ir à próxima cena.', 'cena'],
+  ['Mostre os controles', 'Durante a leitura, toque no topo da tela para mudar de página, ajustar o zoom ou sair.', 'topo'],
+];
+function desenhoTour(t) {
+  const img = (c) => el('span', { className: `tImg ${c}` });
+  if (t === 'estante') return el('div', { className: 'tCena tEstante' }, el('span', { className: 'tBt', textContent: 'No aparelho' }), el('span', { className: 'tBt', textContent: 'Externa' }), el('div', {}, img('t1'), img('t2'), img('t3')));
+  if (t === 'balao') return el('div', { className: 'tCena' }, img('tPag'), img('tBalao'), el('i', { className: 'tDedo' }));
+  if (t === 'cena') return el('div', { className: 'tCena tPreto' }, el('div', { className: 'tTrilho' }, img('tQ1'), img('tQ2')), el('i', { className: 'tDedo tDesliza' }));
+  return el('div', { className: 'tCena' }, img('tPag'), el('div', { className: 'tTopo', textContent: 'Nina e o balão' }), el('i', { className: 'tDedo tCima' }));
+}
+function tour() {
+  const d = el('dialog', { id: 'tour', ariaLabel: 'Tour pelo app' }); let k = 0;
+  const fim = () => { if (d.open) d.close(); };
+  const passo = () => {
+    const [t, x, v] = PASSOS[k], ultimo = k === PASSOS.length - 1;
+    d.replaceChildren(desenhoTour(v), el('h2', { textContent: t }), el('p', { textContent: x }),
+      el('p', { className: 'nota', textContent: `${k + 1} de ${PASSOS.length}` }),
+      el('div', { className: 'pe' }, ultimo ? null : bt('Pular tour', 'contorno', fim), bt(ultimo ? 'Começar' : 'Próximo', 'cheio', () => { if (ultimo) fim(); else { k++; passo(); } })));
+  };
+  d.addEventListener('close', () => { d.remove(); B.gravarConfig('tour', true).catch(console.error); });
+  passo(); document.body.append(d); d.showModal();
+}
 
 async function exemplo() { // um gibi curto que ensina a usar o app, só na primeira vez
   if (await B.lerConfig('exemplo')) return;
@@ -429,6 +460,7 @@ const guarda = await B.abrirBanco();
   catalogo = await B.lerConfig('catalogo', catalogo);
   desenhar();
   await exemplo().catch(console.error); $('toast').textContent = '';
+  if (!(await B.lerConfig('tour')) && !lendo && !importando) tour();
   if (!guarda) toast('O navegador bloqueou o armazenamento: o que você abrir some ao fechar.');
   await atualizar();
   if (!noApp && !window.GIBITECA?.demo && 'serviceWorker' in navigator && isSecureContext) {

@@ -75,6 +75,19 @@ dialog label:not(.troca){display:block;font-weight:600;margin:14px 0 0}dialog la
 .troca-capa input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .troca-capa:focus-within{outline:3px solid var(--ciano);outline-offset:3px}
 .aviso{background:var(--sol);color:#111216;padding:12px 14px;font-weight:600;margin:16px 0 0}
+#tour{margin:auto;max-width:400px;width:calc(100% - 32px);padding:0 18px 20px;border-top:0}#tour h2{margin:18px 0 6px}#tour p{margin:0 0 6px}#tour .pe{margin-top:14px}
+.tCena{position:relative;height:min(44vh,300px);margin:0 -18px;background:var(--sol);overflow:hidden}
+.tImg{display:block;position:absolute;background-repeat:no-repeat}
+.tEstante{padding:18px}.tBt{display:inline-block;background:#111216;color:#fff;font-weight:600;padding:10px 12px;border-radius:4px;margin-right:8px}.tEstante>div{position:absolute;left:18px;right:18px;bottom:26px;height:52%;border-bottom:9px solid #111216;display:flex;gap:14px;align-items:flex-end}
+.tEstante .tImg{position:static;height:100%;aspect-ratio:2/3;background-size:cover}.t1{background-image:url(exemplo/1.jpg)}.t2{background-image:url(exemplo/2.jpg)}.t3{background-image:url(exemplo/3.jpg)}
+.tPag{inset:0;background:url(exemplo/2.jpg) 50% 0/100% auto}
+.tBalao{left:4%;top:14%;width:92%;aspect-ratio:2.05;border-radius:50%;background:url(exemplo/2.jpg) 90.6% 5.9%/200% auto;border:3px solid #111216;box-shadow:0 0 0 99vmax #0009;animation:tCresce 3s infinite}
+@keyframes tCresce{0%,25%{transform:translate(17%,-6%) scale(.5);box-shadow:0 0 0 99vmax #0000}40%,90%{transform:none;box-shadow:0 0 0 99vmax #0009}100%{transform:translate(17%,-6%) scale(.5);box-shadow:0 0 0 99vmax #0000}}
+.tPreto{background:#000}.tTrilho{position:absolute;inset:0;animation:tDesl 4s infinite}.tQ1,.tQ2{top:6%;height:88%;aspect-ratio:530/560;left:50%;translate:-50% 0;background:url(exemplo/2.jpg) 7.5% 52.4%/226.4% auto}.tQ2{left:150%;background-position:92.5% 52.4%}
+@keyframes tDesl{0%,35%{transform:none}50%,90%{transform:translateX(-100%)}100%{transform:none}}
+.tTopo{position:absolute;left:0;right:0;top:0;background:#08090be6;color:#fff;font-weight:600;padding:15px 18px;animation:tDesce 3s infinite}@keyframes tDesce{0%,25%{transform:translateY(-101%)}40%,90%{transform:none}100%{transform:translateY(-101%)}}
+.tDedo{position:absolute;left:64%;top:52%;width:44px;height:44px;border-radius:50%;background:#d6006ccc;border:4px solid #fff;animation:tToca 3s infinite}.tCima{top:8px;left:46%}@keyframes tToca{0%{opacity:0;scale:1.5}18%,26%{opacity:1;scale:1}40%,100%{opacity:0;scale:1.3}}
+.tDesliza{animation:tMove 4s infinite}@keyframes tMove{0%,25%{opacity:0}30%{opacity:1;transform:none}50%{opacity:1;transform:translateX(-150px)}58%,100%{opacity:0;transform:translateX(-150px)}}
 #folha.soltando .troca-capa .capa{outline:4px dashed var(--magenta);outline-offset:3px}
 #folha.soltando{outline:4px dashed var(--ciano);outline-offset:-10px}
 .nota{color:var(--meio);font-size:15px;margin:6px 0}

@@ -4,16 +4,59 @@
 const guardado = new WeakMap(); // por página: a parte demorada é feita só no primeiro toque
 
 export function acharQuadro(img, px, py) {
+  const b = achar(img, px, py); if (b) return b;
+  return listarQuadros(img).find((q) => q.faixa && px >= q.x && px <= q.x + q.w && py >= q.y && py <= q.y + q.h) || null;
+}
+function achar(img, px, py) {
   const w = img.width, h = img.height, x = Math.floor(px), y = Math.floor(py);
   if (x < 0 || y < 0 || x >= w || y >= h) return null;
   let g = guardado.get(img); if (!g) guardado.set(img, g = { cores: coresDeVao(img), fora: new Map() });
   for (let i = 0; i < g.cores.length; i++) for (const r of [1, 0, 3]) {
     const k = i * 10 + r; let fora = g.fora.get(k);
-    if (fora === undefined) g.fora.set(k, fora = vaos(img, g.cores[i], r));
+    if (fora === undefined) { const m = vaos(img, g.cores[i], r); g.fora.set(k, fora = m && { m, ...pedacos(m, w, h) }); }
     const b = fora && recortar(fora, w, h, x, y, g.cores[i]);
     if (b) return { x: b[0], y: b[1], w: b[2] - b[0] + 1, h: b[3] - b[1] + 1 };
   }
   return null;
+}
+
+/** Todos os quadros da página, na ordem de leitura. */
+export function listarQuadros(img, direitaEsquerda) {
+  const g = guardado.get(img), k = direitaEsquerda ? 'de' : 'ed'; if (g?.[k]) return g[k];
+  const w = img.width, h = img.height, l = [], dentro = (x, y) => l.some((q) => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h);
+  for (let j = 0; j < 18; j++) for (let i = 0; i < 9; i++) {
+    const x = ((i + 0.5) / 9) * w, y = ((j + 0.5) / 18) * h; if (dentro(x, y)) continue;
+    const q = achar(img, x, y); if (!q) continue;
+    // o mesmo quadro visto de outro ponto, ou uma faixa que engloba outros: não repete
+    const a = q.w * q.h; if (l.some((o) => { const c = Math.max(0, Math.min(q.x + q.w, o.x + o.w) - Math.max(q.x, o.x)) * Math.max(0, Math.min(q.y + q.h, o.y + o.h) - Math.max(q.y, o.y)); return c > Math.min(a, o.w * o.h) * 0.4; })) continue;
+    l.push(q);
+  }
+  if (l.length) l.push(...faixasSemMoldura(img, l));
+  const ordenar = (v) => { // separa em faixas de cima para baixo; dentro da faixa, em colunas
+    if (v.length < 2) return v;
+    const cortar = (ini, fim) => { const s = [...v].sort((a, b) => ini(a) - ini(b)); let max = fim(s[0]); for (let i = 1; i < s.length; i++) { const folga = Math.min(...s.map((q) => fim(q) - ini(q))) * 0.12; if (ini(s[i]) >= max - folga) return [s.slice(0, i), s.slice(i)]; max = Math.max(max, fim(s[i])); } return null; };
+    const f = cortar((q) => q.y, (q) => q.y + q.h); if (f) return [...ordenar(f[0]), ...ordenar(f[1])];
+    const c = cortar((q) => q.x, (q) => q.x + q.w); if (c) return direitaEsquerda ? [...ordenar(c[1]), ...ordenar(c[0])] : [...ordenar(c[0]), ...ordenar(c[1])];
+    return [...v].sort((a, b) => a.y - b.y || (a.x - b.x) * (direitaEsquerda ? -1 : 1));
+  };
+  const o = ordenar(l), gg = guardado.get(img); if (gg) gg[k] = o; return o;
+}
+
+// Desenho solto entre os quadros, sem moldura: a faixa inteira vira uma cena
+function faixasSemMoldura({ data: d, width: w, height: h }, l) {
+  const livre = new Uint8Array(h).fill(1), saida = [];
+  for (const q of l) livre.fill(0, Math.max(0, q.y), Math.min(h, q.y + q.h));
+  for (let y = 0, s = -1; y <= h; y++) {
+    if (y < h && livre[y]) { if (s < 0) s = y; continue; }
+    if (s >= 0 && y - s >= h * 0.08) {
+      let a = w, c = 0, b = y, e = s, n = 0; // onde há desenho
+      const k0 = (Math.min(h - 1, s + 2) * w + 2) * 4;
+      for (let j = s; j < y; j += 2) for (let i = 0; i < w; i += 2) { const k = (j * w + i) * 4; if (Math.abs(d[k] - d[k0]) + Math.abs(d[k + 1] - d[k0 + 1]) + Math.abs(d[k + 2] - d[k0 + 2]) > 120) { n++; if (i < a) a = i; if (i > c) c = i; if (j < b) b = j; if (j > e) e = j; } }
+      if (n * 4 > (y - s) * w * 0.03 && e - b > h * 0.06) { const m = Math.round(w * 0.02); a = Math.max(0, a - m); c = Math.min(w - 1, c + m); saida.push({ x: a, y: s, w: c - a + 1, h: y - s, faixa: true }); }
+    }
+    s = -1;
+  }
+  return saida;
 }
 
 function coresDeVao({ data: d, width: w, height: h }) {
@@ -49,25 +92,40 @@ function vaos({ data: d, width: w, height: h }, c, r) {
   return fora;
 }
 
-function recortar(fora, w, h, x, y, cor) {
-  let caixa, corte = 0.7;
-  if (fora[y * w + x]) { // tocou no fundo: cena sem contorno, separa pelos vãos
-    if (Math.max(...cor) - Math.min(...cor) > 60) return null;
-    caixa = [0, 0, w - 1, h - 1]; corte = 0.985;
-  } else {
-    const visto = new Uint8Array(w * h), p = new Int32Array(w * h); let topo = 0, a = w, b = h, c = 0, e = 0;
-    const poe = (n) => { if (!fora[n] && !visto[n]) { visto[n] = 1; p[topo++] = n; } };
-    poe(y * w + x);
+// numera cada pedaço que não é vão e guarda a caixa dele, para não percorrer de novo a cada toque
+function pedacos(fora, w, h) {
+  const N = w * h, marca = new Int32Array(N).fill(-1), p = new Int32Array(N), caixas = [];
+  for (let s = 0; s < N; s++) {
+    if (fora[s] || marca[s] >= 0) continue;
+    const id = caixas.length; let topo = 0, a = w, b = h, c = 0, e = 0;
+    const poe = (n) => { if (!fora[n] && marca[n] < 0) { marca[n] = id; p[topo++] = n; } };
+    poe(s);
     while (topo) {
       const n = p[--topo], i = n % w, j = (n - i) / w;
       if (i < a) a = i; if (i > c) c = i; if (j < b) b = j; if (j > e) e = j;
       if (i) poe(n - 1); if (i < w - 1) poe(n + 1); if (j) poe(n - w); if (j < h - 1) poe(n + w);
     }
-    caixa = [a, b, c, e];
+    caixas.push([a, b, c, e]);
+  }
+  return { marca, caixas };
+}
+
+function recortar({ m: fora, marca, caixas }, w, h, x, y, cor) {
+  let caixa, corte = 0.7;
+  if (fora[y * w + x]) { // tocou no fundo: cena sem contorno, separa pelos vãos
+    if (Math.max(...cor) - Math.min(...cor) > 60) return null;
+    caixa = [0, 0, w - 1, h - 1]; corte = 0.985;
+  } else {
+    caixa = [...caixas[marca[y * w + x]]];
   }
   // um balão por cima do vão junta dois quadros: corta de novo pelos vãos
   for (let v = 0; v < 8; v++) if (!cortar(1) && !cortar(0)) break;
-  return bom() ? caixa : null;
+  if (!bom()) return null;
+  const [a, b, c, e] = caixa; aparar(); return caixa[2] - caixa[0] > (c - a) * 0.6 && caixa[3] - caixa[1] > (e - b) * 0.6 && x >= caixa[0] && x <= caixa[2] && y >= caixa[1] && y <= caixa[3] ? caixa : [a, b, c, e];
+
+  function aparar() {
+    for (let v = 0; v < 2; v++) for (const eixo of [0, 1]) { while (fracao(eixo, caixa[eixo]) > 0.93 && caixa[eixo] < caixa[eixo + 2]) caixa[eixo]++; while (fracao(eixo, caixa[eixo + 2]) > 0.93 && caixa[eixo] < caixa[eixo + 2]) caixa[eixo + 2]--; }
+  }
 
   function fracao(eixo, n) { // quanto da linha (eixo 1) ou coluna (eixo 0) é vão
     let s = 0; const a = caixa[1 - eixo], b = caixa[3 - eixo];
