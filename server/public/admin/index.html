@@ -40,6 +40,7 @@
       <div id="estante"></div>
     </main>
   </div>
+  <div id="soltar" hidden>Solte em cima de uma capa para trocar só ela, ou em qualquer lugar para casar cada arquivo pelo nome</div>
   <div id="lote" role="toolbar" aria-label="Ações para os selecionados" hidden>
     <strong id="quantos"></strong>
     <select id="loteMover" aria-label="Mover para a prateleira"></select>
@@ -69,7 +70,8 @@
   <div class="duas">
     <div class="ladoCapa">
       <div id="dCapa" class="capa"></div>
-      <label class="botao">Trocar capa<input type="file" id="dArquivo" accept="image/*"></label>
+      <label class="botao">Trocar capa<input type="file" id="dArquivo" accept="image/*,.pdf,.cbr,.cbz"></label>
+      <p class="dica">Ou arraste aqui o PDF, CBR ou CBZ: a primeira página vira a capa. O arquivo não sai do seu computador.</p>
     </div>
     <div>
       <label>Título<input id="dTitulo" maxlength="200" required></label>

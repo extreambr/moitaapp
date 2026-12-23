@@ -4,7 +4,8 @@ import { ZipReader, ZipWriter, BlobReader, BlobWriter, configure } from '@zip.js
 import { createExtractorFromData } from 'node-unrar-js/esm/index.esm.js';
 
 configure({ useWebWorkers: false });
-const url = (p) => new URL(p, document.baseURI).href;
+const BASE = globalThis.GIBITECA_RECURSOS || document.baseURI; // o admin usa os arquivos do app
+const url = (p) => new URL(p, BASE).href;
 pdfjs.GlobalWorkerOptions.workerSrc = url('pdf.worker.js');
 
 const IMAGEM = /\.(jpe?g|png|webp|gif|bmp|avif)$/i;
@@ -91,6 +92,30 @@ async function abrirPdf(blob) {
     },
     fechar: () => t.destroy(),
   };
+}
+
+/** Só a primeira página, sem converter o arquivo inteiro. Aceita também uma imagem. */
+export async function primeiraPagina(blob) {
+  const f = await formatoDe(blob);
+  if (!f && (/^image\//.test(blob.type) || IMAGEM.test(blob.name || ''))) return desenharImagem(blob);
+  if (!f) throw new Error('Esse arquivo não é PDF, CBR, CBZ nem imagem');
+  if (f !== 'rar') { const l = await abrirLivro(blob, f); try { return await l.desenhar(0); } finally { l.fechar(); } }
+  let primeira;
+  try {
+    const wasmBinary = await (await fetch(url('unrar.wasm'))).arrayBuffer();
+    const rar = await createExtractorFromData({ wasmBinary, data: await blob.arrayBuffer() });
+    const nome = [...rar.getFileList().fileHeaders].filter((h) => !h.flags.directory && servePagina(h.name)).map((h) => h.name).sort(ordem.compare)[0];
+    if (!nome) throw new Error('vazio');
+    const [a] = [...rar.extract({ files: [nome] }).files];
+    primeira = new Blob([a.extraction], { type: tipo(nome) });
+  } catch { throw new Error('Não consegui abrir esse CBR. O arquivo pode estar incompleto ou ter senha'); }
+  return desenharImagem(primeira);
+}
+async function desenharImagem(b) {
+  const im = await createImageBitmap(b), k = Math.min(1, LADO_MAX / Math.max(im.width, im.height));
+  const c = tela(im.width * k, im.height * k), g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, c.width, c.height); im.close();
+  return c;
 }
 
 export async function miniatura(canvas, largura = 360) {

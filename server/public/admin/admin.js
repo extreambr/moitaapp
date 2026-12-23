@@ -2,6 +2,8 @@ const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...f) => { const e = Object.assign(document.createElement(tag), props); e.append(...f.filter((x) => x != null)); return e; };
 const chave = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const naturais = new Intl.Collator('pt', { numeric: true, sensitivity: 'base' });
+window.GIBITECA_RECURSOS = new URL('../app/', location.href).href; // pdf.js e unrar vêm do app
+let modCapa; const capaJs = () => (modCapa ??= import('./capa.js'));
 let estado, vista = 'todas', arrastando = false, relogio, ultimoMarcado = null;
 const marcados = new Set();
 
@@ -102,7 +104,7 @@ function desenharMiolo() {
     alvo.replaceChildren(ids.length ? grade(ids, null, false, true) : vazio('Nenhum quadrinho ou prateleira com esse nome.', bt('Limpar busca', () => { $('busca').value = ''; desenhar(); })));
   } else if (vista === 'atencao') {
     const ids = idsAtencao(); $('titulo').append(cabeca('Pedem atenção', ids.length));
-    alvo.replaceChildren(vazio('Links com erro, sem capa ou com capa provisória. Toque em um para corrigir, ou selecione vários e use "Ler de novo".'), grade(ids, null, false, true));
+    alvo.replaceChildren(vazio('Links com erro, sem capa ou com capa provisória. Arraste para esta página os arquivos que você baixou: cada um vira a capa do quadrinho com o mesmo nome de arquivo. Também dá para selecionar vários e usar "Ler de novo".'), grade(ids, null, false, true));
   } else {
     const uma = (p) => { const ids = p ? p.itens : estado.soltos; const geral = vista === 'todas'; return [geral ? el('div', { className: 'cab' }, el('h2', { textContent: p ? p.nome : 'Sem prateleira' }, el('small', { textContent: `${ids.length}${p && !p.visivel ? ', oculta no app' : ''}` })), bt('Organizar', () => { vista = p?.id || 'soltos'; desenhar(); scrollTo(0, 0); })) : cabeca(p ? p.nome : 'Sem prateleira', ids.length, p, ids), ...(ids.length ? [] : [vazio('Vazia. Arraste capas para cá ou use "Adicionar links".')]), grade(ids, p?.id, true)]; };
     if (vista === 'todas') alvo.replaceChildren(...(estado.soltos.length ? uma(null) : []), ...estado.prateleiras.flatMap(uma), ...(estado.prateleiras.length || estado.soltos.length ? [] : [vazio('Crie uma prateleira na lista e depois toque em "Adicionar links".')]));
@@ -192,7 +194,8 @@ $('importar').onsubmit = async (ev) => {
     $('resultado').replaceChildren(`${d.criados.length} ${d.criados.length === 1 ? 'adicionado' : 'adicionados'}. Ficaram de fora:`, el('ul', {}, ...d.recusados.map((r) => el('li', { textContent: `${r.link}: ${r.motivo}` }))));
   } catch (e) { $('resultado').textContent = e.message; }
 };
-function perguntar(titulo, { campo, texto = '', ok }) {
+function perguntar(titulo, { campo, texto = '', ok, aviso }) {
+  $('dlgPergunta').querySelector('.fecha').hidden = Boolean(aviso);
   $('pTitulo').textContent = titulo; $('pTexto').textContent = texto; $('pTexto').hidden = !texto; $('pOk').textContent = ok;
   $('pCampo').hidden = campo === undefined; $('pCampo').value = campo ?? '';
   const d = $('dlgPergunta'); d.returnValue = ''; d.showModal();
@@ -243,9 +246,51 @@ function abrirItem(id) {
   $('dlgItem').showModal();
 }
 const noDialogo = async (f) => { try { await f(); } catch (e) { $('dErro').textContent = e.message; } };
-$('dArquivo').onchange = () => noDialogo(async () => {
-  const f = $('dArquivo').files[0]; if (!f) return;
-  const i = await api(`/itens/${atual.id}/capa`, 'POST', f); pintarCapa($('dCapa'), i); $('dErro').textContent = ''; carregar();
+$('dArquivo').onchange = () => noDialogo(async () => { const f = $('dArquivo').files[0]; $('dArquivo').value = ''; if (f) await soltarArquivos([f], atual.id); });
+
+/* ---------- capa a partir do arquivo baixado ---------- */
+const IMG = /^image\//;
+async function capaPara(id, f) { // imagem vai direto; quadrinho: só a primeira página, lida aqui no navegador
+  const corpo = IMG.test(f.type) ? f : await (await capaJs()).capaDoArquivo(f);
+  return api(`/itens/${id}/capa`, 'POST', corpo);
+}
+async function soltarArquivos(fs, alvo) {
+  if (alvo) {
+    toast('Lendo a primeira página…');
+    const i = await capaPara(alvo, fs[0]);
+    if ($('dlgItem').open && atual?.id === alvo) { pintarCapa($('dCapa'), i); $('dErro').textContent = ''; }
+    await carregar(); toast(`Capa de "${i.titulo}" atualizada`); return;
+  }
+  const { casar } = await capaJs(), itens = Object.values(estado.itens), sem = [], falhas = []; let ok = 0;
+  for (const [n, f] of fs.entries()) {
+    const i = IMG.test(f.type) ? null : casar(f, itens);
+    if (!i) { sem.push(f.name); continue; }
+    toast(`Tirando capa ${n + 1} de ${fs.length}…`);
+    try { await capaPara(i.id, f); ok++; } catch (e) { falhas.push(`${f.name}: ${e.message}`); }
+  }
+  await carregar();
+  const titulo = `${ok} ${ok === 1 ? 'capa atualizada' : 'capas atualizadas'}`;
+  if (!sem.length && !falhas.length) return toast(titulo);
+  $('toast').textContent = '';
+  await perguntar(titulo, { ok: 'Entendi', aviso: true, texto: [...(sem.length ? [`Nenhum quadrinho com o mesmo nome de arquivo:\n${sem.join('\n')}\nSolte esses em cima da capa certa.`] : []), ...falhas].join('\n\n') });
+}
+const comArquivo = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+let entradas = 0, sobre = null;
+const limparSolta = () => { entradas = 0; $('soltar').hidden = true; sobre?.classList.remove('solta'); sobre = null; $('dlgItem').classList.remove('solta'); };
+addEventListener('dragenter', (e) => { if (comArquivo(e) && !$('painel').hidden) { entradas++; $('soltar').hidden = $('dlgItem').open; $('dlgItem').classList.toggle('solta', $('dlgItem').open); } });
+addEventListener('dragleave', (e) => { if (comArquivo(e) && --entradas <= 0) limparSolta(); });
+addEventListener('dragover', (e) => {
+  if (!comArquivo(e) || $('painel').hidden) return; e.preventDefault();
+  const it = document.querySelector('dialog[open]') ? null : e.target.closest?.('.item');
+  if (it !== sobre) { sobre?.classList.remove('solta'); sobre = it; it?.classList.add('solta'); }
+});
+addEventListener('drop', (e) => {
+  if (!comArquivo(e)) return; e.preventDefault();
+  const alvoItem = sobre?.dataset.id; limparSolta();
+  const fs = [...e.dataTransfer.files], aberto = document.querySelector('dialog[open]');
+  if (!fs.length || $('painel').hidden || (aberto && aberto !== $('dlgItem'))) return;
+  const alvo = aberto ? atual.id : alvoItem;
+  if (aberto) noDialogo(() => soltarArquivos(fs.slice(0, 1), alvo)); else tentar(() => soltarArquivos(fs, alvo));
 });
 $('formItem').onsubmit = (ev) => { ev.preventDefault(); noDialogo(async () => {
   await api(`/itens/${atual.id}`, 'PUT', { titulo: $('dTitulo').value, descricao: $('dDescricao').value, link: $('dLink').value, publicado: $('dPublicado').checked, prateleiraId: $('dPrateleira').value || null });

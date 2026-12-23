@@ -1,6 +1,7 @@
 import * as B from './banco.js';
-import { abrirLivro, preparar, miniatura } from './arquivo.js';
+import { abrirLivro, preparar, miniatura, primeiraPagina } from './arquivo.js';
 import { Leitura } from './leitura.js';
+import { casar } from './casar.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...f) => { const e = Object.assign(document.createElement(tag), props); e.append(...f.filter((x) => x != null)); return e; };
@@ -113,11 +114,20 @@ folha.addEventListener('click', (e) => { if (e.target === folha) folha.close(); 
 const bt = (t, cls, f) => el('button', { type: 'button', textContent: t, className: cls, onclick: () => tentar(f) });
 const tam = (b) => (b ? `${(b / 1048576).toFixed(1).replace('.', ',')} MB` : '');
 
+let fichaAtual = null;
 function fichaExterna(x) {
+  fichaAtual = x;
   const a = el('a', { className: 'cheio', href: x.link, target: '_blank', rel: 'noopener', textContent: 'Baixar no Telegram' });
-  abrirFolha(el('div', { className: 'ficha' }, capaDe(x), el('div', {}, el('h2', { textContent: x.titulo }), el('p', { className: 'nota', textContent: [x.arquivo?.split('.').pop().toUpperCase(), tam(x.tamanho)].filter(Boolean).join(', ') }))),
+  const lado = el('div', { className: 'ladoCapa' }, capaDe(x));
+  souAdmin().then((sim) => { // só o administrador vê a troca de capa
+    if (!sim || !lado.isConnected) return;
+    const i = el('input', { type: 'file', accept: 'image/*,.pdf,.cbr,.cbz', ariaLabel: `Trocar a capa de ${x.titulo}` });
+    i.onchange = () => { const f = i.files[0]; if (f) tentar(() => trocarCapa(x, f)); };
+    lado.classList.add('troca-capa'); lado.append(el('span', { textContent: 'Arraste a capa aqui ou toque para escolher' }), i);
+  });
+  abrirFolha(el('div', { className: 'ficha' }, lado, el('div', {}, el('h2', { textContent: x.titulo }), el('p', { className: 'nota', textContent: [x.arquivo?.split('.').pop().toUpperCase(), tam(x.tamanho)].filter(Boolean).join(', ') }))),
     x.descricao ? el('p', { className: 'descricao', textContent: x.descricao }) : null,
-    el('ol', { className: 'passos' }, el('li', { textContent: 'Baixe o arquivo no Telegram.' }), el('li', { textContent: noApp ? 'Toque nele e escolha Gibiteca, ou use Compartilhar.' : 'Volte aqui e toque em "Já baixei" para escolher o arquivo.' }), el('li', { textContent: 'Ele entra na sua estante com esta capa e este título.' })),
+    el('ol', { className: 'passos' }, el('li', { textContent: 'Baixe o arquivo no Telegram.' }), el('li', { textContent: noApp ? 'Toque nele e escolha Gibiteca, ou use Compartilhar.' : 'Volte aqui e toque em "Já baixei", ou arraste o arquivo para esta janela.' }), el('li', { textContent: 'Ele entra na sua estante com esta capa e este título.' })),
     el('div', { className: 'pe' }, a, bt('Já baixei', 'contorno', () => { ligando = x; $('arquivo').click(); })));
 }
 let ligando = null;
@@ -176,6 +186,26 @@ function abrirAjustes() {
 }
 
 /* ---------- importar ---------- */
+// Item sem capa no site: se o admin estiver logado neste navegador, a primeira página vira a capa do site.
+// Para os demais leitores (e no APK) não faz nada. Só a imagem é enviada, nunca o quadrinho.
+const mesmoSite = () => { const s = servidor(); return Boolean(s) && !noApp && !window.GIBITECA?.demo && new URL(s).origin === location.origin; };
+async function souAdmin() { try { return mesmoSite() && (await fetch(`${servidor()}/api/admin/telegram`)).ok; } catch { return false; } }
+/** Troca a capa no site: aceita imagem ou o próprio quadrinho (usa só a primeira página). */
+async function trocarCapa(x, f) {
+  toast('Preparando a capa…', true);
+  const c = await primeiraPagina(f), b = await miniatura(c, 600); c.width = c.height = 0;
+  const r = await fetch(`${servidor()}/api/admin/itens/${encodeURIComponent(x.id)}/capa`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: b });
+  if (!r.ok) throw new Error([401, 403].includes(r.status) ? 'Para trocar a capa, entre no admin neste navegador e abra o app por "Ver no app"' : 'Não consegui enviar a capa');
+  await atualizar(); toast(`Capa de "${x.titulo}" atualizada`);
+  const novo = externos().find((i) => i.id === x.id); if (novo && folha.open && fichaAtual?.id === x.id) fichaExterna(novo);
+}
+async function enviarCapaAoSite(id, blob) {
+  try {
+    if (!mesmoSite()) return; const s = servidor();
+    const r = await fetch(`${s}/api/admin/itens/${encodeURIComponent(id)}/capa`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+    if (r.ok) { toast('A capa também foi enviada para o site'); atualizar(); }
+  } catch { /* sem admin: segue normal */ }
+}
 const filaImp = []; let importando = false;
 async function importar(arquivos, externo) {
   filaImp.push(...arquivos.map((a) => [a, externo])); if (importando) return; importando = true;
@@ -194,18 +224,29 @@ async function importarUm(a, ext) {
   const livro = await abrirLivro(blob, formato);
   try {
     const c = await livro.desenhar(0);
-    // reconhece o arquivo que veio de um item da biblioteca externa pelo nome e tamanho
-    const base = (n) => chave(n).replace(/\s*\(\d+\)(?=\.\w+$)/, '').replace(/[^a-z0-9.]+/g, '');
-    ext ||= externos().find((x) => x.arquivo && base(x.arquivo) === base(a.name) && (!x.tamanho || Math.abs(x.tamanho - a.size) < x.tamanho * 0.02 + 2048));
+    ext ||= casar(a, externos()); // reconhece o arquivo que veio da biblioteca externa
     const l = { id: uid(), titulo: ext?.titulo || limparTitulo(a.name), descricao: ext?.descricao || '', arquivo: a.name, tamanho: a.size, formato, total: livro.total, pagina: 0,
       prateleiraId: null, externoId: ext && !baixado(ext) ? ext.id : null, capaBlob: await miniatura(c), lidoEm: null, criadoEm: Date.now() };
-    await B.gravarLivro(l, new Blob([blob])); livros.push(l); return l;
+    await B.gravarLivro(l, new Blob([blob])); livros.push(l);
+    if (ext && !ext.capa) enviarCapaAoSite(ext.id, l.capaBlob);
+    return l;
   } finally { livro.fechar(); }
 }
 $('arquivo').onclick = (e) => { if (e.isTrusted) ligando = null; };
 $('arquivo').onchange = (e) => { const f = [...e.target.files], x = ligando; e.target.value = ''; ligando = null; if (folha.open) folha.close(); if (f.length) importar(f, f.length === 1 ? x : null); };
-addEventListener('dragover', (e) => e.preventDefault());
-addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer.files.length) importar([...e.dataTransfer.files]); });
+const comArquivo = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+addEventListener('dragover', (e) => { if (!comArquivo(e)) return; e.preventDefault(); folha.classList.toggle('soltando', folha.open); });
+addEventListener('dragleave', (e) => { if (!e.relatedTarget) folha.classList.remove('soltando'); });
+addEventListener('drop', (e) => {
+  if (!comArquivo(e)) return; e.preventDefault(); folha.classList.remove('soltando');
+  const f = [...e.dataTransfer.files]; if (!f.length) return;
+  const x = folha.open ? fichaAtual : null;
+  // imagem, ou qualquer arquivo solto em cima da capa: troca a capa. No resto da janela: abre o quadrinho
+  const imagem = /^image\//.test(f[0].type) || /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(f[0].name);
+  if (x && (imagem || e.target.closest?.('.troca-capa'))) { tentar(() => trocarCapa(x, f[0])); return; }
+  if (folha.open) folha.close(); // solto na ficha: o arquivo é desse quadrinho
+  importar(f, f.length === 1 ? x : null);
+});
 
 /* ---------- leitura ---------- */
 let lendo = null, trava = null, tGrava;
@@ -253,7 +294,7 @@ addEventListener('popstate', () => {
   if (folha.open) { folha.dataset.volta = 1; folha.close(); return; }
   if (lendo) { if (leitura.balao) { leitura.fecharBalao(); marcarVolta(); return; } fecharLeitor(); }
 });
-folha.addEventListener('close', () => { if (folha.dataset.volta) delete folha.dataset.volta; else if (voltas) { ignorar(); } });
+folha.addEventListener('close', () => { fichaAtual = null; if (folha.dataset.volta) delete folha.dataset.volta; else if (voltas) { ignorar(); } });
 function ignorar() { const f = (e) => { e.stopImmediatePropagation(); voltas = Math.max(0, voltas - 1); removeEventListener('popstate', f, true); }; addEventListener('popstate', f, true); history.back(); }
 
 /* ---------- filtros e início ---------- */

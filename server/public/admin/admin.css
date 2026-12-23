@@ -57,6 +57,10 @@ main{padding:18px 24px 140px;min-height:100dvh}
 #lote{position:fixed;left:0;right:0;bottom:0;background:#111216;color:#fff;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 20px;z-index:3}
 #lote strong{margin-right:8px}#lote select{width:auto;max-width:240px;background:var(--sol);color:#111216;border-color:var(--sol);font-weight:600;color-scheme:light}
 #lote button{background:none;color:#fff;border-color:#fff6;padding:0 12px}#loteTodos{margin-left:auto}
+#soltar{position:fixed;left:50%;top:16px;translate:-50% 0;z-index:5;background:#009fe3;color:#fff;padding:14px 20px;border-radius:8px;font-weight:600;pointer-events:none;width:max-content;max-width:calc(100vw - 32px);text-align:center;box-shadow:0 6px 20px #0005}
+.item.solta .capa,#dlgItem.solta #dCapa{outline:5px dashed #009fe3;outline-offset:3px}
+.ladoCapa .dica{font-size:13px;color:var(--meio);margin:8px 0 0}
+#pTexto{white-space:pre-line;overflow-wrap:anywhere}
 #tg ol{padding-left:20px;margin:0 0 16px}#tg li{margin-bottom:8px}#tg a{color:inherit;font-weight:600}
 dialog{border:0;border-radius:10px;background:var(--papel);color:var(--tinta);width:min(760px,calc(100vw - 24px));padding:22px;max-height:92dvh;overflow:auto}
 dialog::backdrop{background:#000a}

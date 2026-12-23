@@ -100,3 +100,13 @@ test('API: login, importação, edição, ordem e catálogo público', async (t)
   assert.equal(fs.readdirSync(path.join(dados, 'capas')).length, 1);
   assert.deepEqual(fs.readdirSync(dados).sort(), ['capas', 'catalogo.json', 'catalogo.json.bak']); // nenhum quadrinho guardado
 });
+
+test('casar arquivo baixado com o quadrinho do catálogo', async () => {
+  const { casar } = await import('../leitor/src/casar.js');
+  const itens = [{ id: 'a', arquivo: 'Guerras Secretas 01 de 09 (2015).pdf', tamanho: 10066329 }, { id: 'b', arquivo: 'Outro.cbr', tamanho: null }, { id: 'c', arquivo: 'Outro.cbr', tamanho: 5000 }];
+  assert.equal(casar({ name: 'Guerras Secretas 01 de 09 (2015) (1).pdf', size: 10070000 }, itens)?.id, 'a');
+  assert.equal(casar({ name: 'guerras_secretas_01_de_09_(2015).PDF', size: 10066329 }, itens)?.id, 'a');
+  assert.equal(casar({ name: 'Guerras Secretas 01 de 09 (2015).pdf', size: 3e6 }, itens), null);
+  assert.equal(casar({ name: 'Outro.cbr', size: 5100 }, itens)?.id, 'c');
+  assert.equal(casar({ name: 'Nada.pdf', size: 1 }, itens), null);
+});
