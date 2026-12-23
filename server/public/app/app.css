@@ -29,8 +29,15 @@ header h1{font-size:44px;letter-spacing:-.01em;margin-right:auto}
 
 section{margin-top:28px}
 section h2{font-size:26px;padding:0 16px 10px}
+.cab{display:flex;align-items:center}.cab h2{flex:1;overflow-wrap:anywhere}.cab button{flex:none;margin-top:-8px;padding:0 16px;text-decoration:underline;text-underline-offset:4px}
+.cabPasta{padding:14px 16px 0}.cabPasta button{display:flex;align-items:center;gap:4px;padding:0 10px 0 0;margin-left:-6px}.cabPasta h2{font-size:38px;margin-top:4px;overflow-wrap:anywhere}
+.grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:18px 14px;padding:18px 16px 0;align-items:end}.grade .gibi{width:auto}
+.pasta>button{position:relative}.pasta .capa{box-shadow:4px -4px 0 -1px var(--papel),4px -4px 0 0 var(--tinta)}
+.pasta b{position:absolute;left:0;right:0;bottom:0;background:var(--ciano);color:#00141d;padding:9px;font:800 19px/1.02 "Barlow Condensed",sans-serif;overflow-wrap:anywhere}
+.foco{position:absolute;box-shadow:0 0 0 200vmax #000b;pointer-events:none;animation:foco .22s ease-out}@keyframes foco{from{opacity:0}}
+dialog textarea{font:16px/1.4 Barlow,sans-serif;width:100%;margin-top:6px;padding:9px 12px;border:2px solid var(--tinta);background:var(--papel);color:var(--tinta);border-radius:4px;resize:vertical}
 section h2 small{font:500 15px Barlow,sans-serif;color:var(--meio);margin-left:6px}
-.fila{display:flex;gap:14px;overflow-x:auto;padding:4px 16px 0;scroll-padding-left:16px;scroll-snap-type:x proximity;scrollbar-width:none;align-items:flex-end}
+.fila{display:flex;gap:14px;overflow-x:auto;padding:8px 16px 0;scroll-padding-left:16px;scroll-snap-type:x proximity;scrollbar-width:none;align-items:flex-end}
 .fila::-webkit-scrollbar{display:none}
 .tabua{height:9px;background:var(--tinta);margin:0 0 6px}
 .gibi{flex:none;width:118px;scroll-snap-align:start}
@@ -85,5 +92,5 @@ dialog label:not(.troca){display:block;font-weight:600;margin:14px 0 0}dialog la
 .imersivo .topo{transform:translateY(-101%);visibility:hidden}.imersivo .base{transform:translateY(101%);visibility:hidden}
 .topo,.base{transition:transform .2s,visibility .2s}
 #toast{position:fixed;left:16px;right:16px;bottom:calc(86px + var(--baixo));margin:auto;width:fit-content;max-width:calc(100% - 32px);background:#111216;color:#fff;padding:12px 16px;border-radius:4px;z-index:9;border:1px solid #fff3}#toast:empty{display:none}
-@media(min-width:700px){.gibi{width:150px}header h1{font-size:56px}}
+@media(min-width:700px){.gibi{width:150px}.grade{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}header h1{font-size:56px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

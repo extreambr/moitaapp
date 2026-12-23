@@ -72,6 +72,7 @@ export function criarApp({ dados, senha, segredo, telegram, adminExterno = true,
     if (obrig && !v) throw Object.assign(new Error(`Preencha: ${nome}`), { status: 400 });
     return v;
   };
+  const pasta = (v) => (typeof v === 'string' && v ? v : null);
   const progresso = new Map();
 
   adm.get('/estado', (_q, r) => {
@@ -79,10 +80,12 @@ export function criarApp({ dados, senha, segredo, telegram, adminExterno = true,
     r.json({ prateleiras, soltos, telegram: telegram.configurado,
       itens: Object.fromEntries(Object.entries(itens).map(([k, v]) => [k, { ...v, progresso: progresso.get(k) }])) });
   });
-  adm.post('/prateleiras', (q, r) => r.status(201).json(store.criarPrateleira(str(q.body?.nome, 80, 'nome da prateleira', true))));
+  adm.post('/prateleiras', (q, r) => r.status(201).json(store.criarPrateleira(str(q.body?.nome, 80, 'nome da pasta', true), pasta(q.body?.paiId))));
   adm.put('/prateleiras/:id', (q, r) => {
     const d = {};
-    if (q.body?.nome !== undefined) d.nome = str(q.body.nome, 80, 'nome da prateleira', true);
+    if (q.body?.nome !== undefined) d.nome = str(q.body.nome, 80, 'nome da pasta', true);
+    if (q.body?.descricao !== undefined) d.descricao = str(q.body.descricao, 4000, 'descrição');
+    if (q.body?.paiId !== undefined) d.paiId = pasta(q.body.paiId);
     if (q.body?.visivel !== undefined) d.visivel = q.body.visivel === true;
     r.json(store.editarPrateleira(q.params.id, d));
   });
@@ -132,7 +135,7 @@ export function criarApp({ dados, senha, segredo, telegram, adminExterno = true,
     const i = store.item(q.params.id), b = q.body || {}, d = {}, editado = { ...i.editado };
     if (b.titulo !== undefined) { d.titulo = str(b.titulo, 200, 'título', true); if (d.titulo !== i.titulo) editado.titulo = true; }
     if (b.descricao !== undefined) { d.descricao = str(b.descricao, 4000, 'descrição'); if (d.descricao !== i.descricao) editado.descricao = true; }
-    if (b.publicado !== undefined) d.publicado = b.publicado === true;
+    if (b.publicado !== undefined) { d.publicado = b.publicado === true; if (b.mostrarAssim === true && d.publicado) d.mostrarAssim = true; }
     if (b.link !== undefined) {
       const alvo = lerLink(str(b.link, 500, 'link', true));
       if (!alvo) return r.status(400).json({ erro: 'Use um link de mensagem do Telegram, como https://t.me/canal/123' });
@@ -155,7 +158,7 @@ export function criarApp({ dados, senha, segredo, telegram, adminExterno = true,
     const { ids, acao, prateleiraId } = q.body || {};
     if (!Array.isArray(ids) || !ids.length || ids.length > 5000) return r.status(400).json({ erro: 'Selecione pelo menos um quadrinho' });
     const existem = ids.filter((id) => typeof id === 'string' && Object.hasOwn(store.tudo().itens, id));
-    const f = { mover: (id) => store.moverItem(id, prateleiraId || null), mostrar: (id) => store.atualizarItem(id, { publicado: true }), esconder: (id) => store.atualizarItem(id, { publicado: false }),
+    const f = { mover: (id) => store.moverItem(id, prateleiraId || null), mostrar: (id) => store.atualizarItem(id, { publicado: true, mostrarAssim: true }), esconder: (id) => store.atualizarItem(id, { publicado: false }),
       excluir: (id) => store.excluirItem(id), reler: (id) => { store.atualizarItem(id, { situacao: 'fila', aviso: null }); enfileirar(id); } }[Object.hasOwn({ mover: 1, mostrar: 1, esconder: 1, excluir: 1, reler: 1 }, acao) ? acao : ''];
     if (!f) return r.status(400).json({ erro: 'Ação inválida' });
     store.juntar(() => existem.forEach(f)); r.json({ feitos: existem.length });

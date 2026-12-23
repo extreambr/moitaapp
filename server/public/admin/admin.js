@@ -6,6 +6,7 @@ window.GIBITECA_RECURSOS = new URL('../app/', location.href).href; // pdf.js e u
 let modCapa; const capaJs = () => (modCapa ??= import('./capa.js'));
 let estado, vista = 'todas', arrastando = false, relogio, ultimoMarcado = null;
 const marcados = new Set();
+let fechadas = new Set(); try { fechadas = new Set(JSON.parse(localStorage.getItem('fechadas') || '[]')); } catch { /* sem armazenamento */ }
 
 async function api(rota, metodo = 'GET', corpo) {
   const bruto = corpo instanceof Blob;
@@ -42,18 +43,23 @@ async function carregar() {
 }
 
 /* ---------- dados da tela ---------- */
+const filhasDe = (id) => estado.prateleiras.filter((p) => (p.paiId || null) === (id || null));
+const emArvore = (id = null, nivel = 0) => filhasDe(id).flatMap((p) => [{ p, nivel }, ...emArvore(p.id, nivel + 1)]);
+const caminhoDe = (p) => { const n = []; for (let q = p; q; q = estado.prateleiras.find((x) => x.id === q.paiId)) n.unshift(q.nome); return n.join(' / '); };
+const totalDe = (p) => p.itens.length + filhasDe(p.id).reduce((t, f) => t + totalDe(f), 0);
+const dentroDe = (id) => [id, ...filhasDe(id).flatMap((f) => dentroDe(f.id))];
 const prateleiraDe = (id) => estado.prateleiras.find((p) => p.itens.includes(id));
 const pedeAtencao = (i) => i.situacao === 'erro' || i.aviso || (!i.capa && i.situacao === 'pronto');
 const idsAtencao = () => Object.values(estado.itens).filter(pedeAtencao).map((i) => i.id);
 function idsDaVista() {
-  const q = chave($('busca').value), todos = [...estado.prateleiras.flatMap((p) => p.itens), ...estado.soltos];
-  if (q) return todos.filter((id) => chave(estado.itens[id].titulo).includes(q) || chave(prateleiraDe(id)?.nome).includes(q)); // acha também pelo nome da prateleira
+  const q = chave($('busca').value), todos = [...estado.soltos, ...emArvore().flatMap(({ p }) => p.itens)];
+  if (q) return todos.filter((id) => chave(estado.itens[id].titulo).includes(q) || chave(caminhoDe(prateleiraDe(id))).includes(q)); // acha também pelo nome da prateleira
   if (vista === 'atencao') return idsAtencao();
   if (vista === 'soltos') return estado.soltos;
   return vista === 'todas' ? todos : estado.prateleiras.find((p) => p.id === vista).itens;
 }
 function preencher(s, valor, nova) {
-  s.replaceChildren(el('option', { value: '', textContent: 'Sem prateleira' }), ...estado.prateleiras.map((p) => el('option', { value: p.id, textContent: p.nome })), ...(nova ? [el('option', { value: '+', textContent: 'Nova prateleira…' })] : []));
+  s.replaceChildren(el('option', { value: '', textContent: 'Sem pasta' }), ...emArvore().map(({ p }) => el('option', { value: p.id, textContent: caminhoDe(p) })), ...(nova ? [el('option', { value: '+', textContent: 'Nova pasta…' })] : []));
   s.value = valor ?? ''; if (s.selectedIndex < 0) s.value = '';
 }
 
@@ -67,47 +73,74 @@ function desenharMenu() {
     const l = el('li', props, b); l.dataset.id = id; return l;
   };
   const at = idsAtencao().length;
-  $('menuFixo').replaceChildren(li('todas', 'Todos', Object.keys(estado.itens).length), li('soltos', 'Sem prateleira', estado.soltos.length), ...(at ? [li('atencao', 'Pedem atenção', at)] : []));
-  $('menu').replaceChildren(...estado.prateleiras.map((p) => li(p.id, p.nome, p.itens.length, { className: p.visivel ? '' : 'apagada', title: p.visivel ? '' : 'Oculta no app' })));
+  $('menuFixo').replaceChildren(li('todas', 'Todos', Object.keys(estado.itens).length), li('soltos', 'Sem pasta', estado.soltos.length), ...(at ? [li('atencao', 'Pedem atenção', at)] : []));
+  const linhas = [], abrir = (pai, nivel) => { for (const p of filhasDe(pai)) {
+    const l = li(p.id, p.nome, totalDe(p), { className: p.visivel ? '' : 'apagada', title: p.visivel ? '' : 'Oculta no app' }), tem = filhasDe(p.id).length, f = fechadas.has(p.id);
+    l.style.setProperty('--nivel', nivel);
+    if (tem) l.prepend(el('button', { type: 'button', className: 'seta', textContent: f ? '▸' : '▾', ariaLabel: `${f ? 'Abrir' : 'Recolher'} ${p.nome}`, onclick: () => { if (f) fechadas.delete(p.id); else fechadas.add(p.id); try { localStorage.setItem('fechadas', JSON.stringify([...fechadas])); } catch { /* sem armazenamento */ } desenharMenu(); } }));
+    linhas.push(l); if (tem && !f) abrir(p.id, nivel + 1);
+  } };
+  abrir(null, 0); $('menu').replaceChildren(...linhas);
+}
+// Situação real no app, com o motivo quando não aparece
+function noApp(i) {
+  if (!i.publicado) return { ok: false, t: 'Escondido do app' };
+  for (let p = prateleiraDe(i.id); p; p = estado.prateleiras.find((x) => x.id === p.paiId)) if (!p.visivel) return { ok: false, t: `Fora do app: a pasta "${p.nome}" está oculta` };
+  if (!(i.arquivo || i.editado?.titulo || i.mostrarAssim || i.situacao === 'pronto')) return { ok: false, t: i.situacao === 'erro' ? 'Fora do app: erro ao ler o link' : 'Aparece no app quando terminar de ler' };
+  return { ok: true, t: 'No app' };
+}
+function resumoNoApp(ids) {
+  const v = ids.map((id) => estado.itens[id]).filter(Boolean).map(noApp), sim = v.filter((x) => x.ok).length, nao = v.find((x) => !x.ok);
+  return ids.length === 1 ? (nao ? nao.t : 'Aparece no app') : `${sim} de ${v.length} aparecem no app${nao ? `. ${nao.t}` : ''}`;
 }
 function pintarCapa(d, i) { d.style.backgroundImage = i.capa ? `url("../capas/${encodeURIComponent(i.capa)}")` : ''; d.textContent = i.capa ? '' : i.titulo; }
 function cartao(i, lugar) {
   const capa = el('button', { type: 'button', className: 'capa', ariaLabel: `Editar ${i.titulo}`, onclick: () => (marcados.size ? marcar(i.id) : abrirItem(i.id)) }); pintarCapa(capa, i);
-  const s = i.situacao === 'fila' ? 'Na fila' : i.situacao === 'lendo' ? `Lendo${i.progresso ? ` ${i.progresso}%` : '…'}` : i.situacao === 'erro' ? 'Erro ao ler'
-    : !i.publicado ? 'Escondido do app' : pedeAtencao(i) ? (i.capa ? 'Capa provisória' : 'Sem capa') : lugar || '';
+  const s = i.situacao === 'fila' ? 'Na fila' : i.situacao === 'lendo' ? `Lendo${i.progresso ? ` ${i.progresso}%` : '…'}` : `${noApp(i).t}${pedeAtencao(i) && noApp(i).ok ? (i.situacao === 'erro' ? ', erro ao ler' : i.capa ? ', capa provisória' : ', sem capa') : ''}`;
   const c = el('input', { type: 'checkbox', checked: marcados.has(i.id), ariaLabel: `Selecionar ${i.titulo}`, onclick: (e) => { e.preventDefault(); setTimeout(() => marcar(i.id, e.shiftKey)); } });
-  const d = el('div', { className: `item${i.publicado ? '' : ' rascunho'}` }, c, el('i'), capa,
-    el('button', { type: 'button', className: 't', textContent: i.titulo, title: 'Editar título', onclick: (e) => editarTitulo(e.currentTarget, i) }), el('span', { className: `s${i.situacao === 'erro' ? ' ruim' : ''}`, textContent: s }));
+  const d = el('div', { className: `item${noApp(i).ok ? '' : ' rascunho'}` }, c, el('i'), capa,
+    el('button', { type: 'button', className: 't', textContent: i.titulo, title: 'Editar título', onclick: (e) => editarTitulo(e.currentTarget, i) }), el('span', { className: `s${i.situacao === 'erro' ? ' ruim' : noApp(i).ok ? ' sim' : ''}`, textContent: s }), lugar ? el('span', { className: 's', textContent: lugar }) : null);
   d.dataset.id = i.id; return d;
 }
 function grade(ids, prateleiraId, ordenavel, comLugar) {
-  const g = el('div', { className: 'itens' }, ...ids.map((id) => cartao(estado.itens[id], comLugar ? prateleiraDe(id)?.nome || 'Sem prateleira' : '')));
+  const g = el('div', { className: 'itens' }, ...ids.map((id) => cartao(estado.itens[id], comLugar ? caminhoDe(prateleiraDe(id)) || 'Sem pasta' : '')));
   g.dataset.prateleira = prateleiraId || '';
   if (ordenavel) new Sortable(g, { group: 'capas', animation: 120, delay: 180, delayOnTouchOnly: true, handle: '.capa', forceFallback: true, fallbackTolerance: 6, fallbackOnBody: true,
     onStart: () => { arrastando = true; addEventListener('pointermove', realcar); addEventListener('touchmove', realcar); }, onEnd: soltar });
   return g;
 }
 function cabeca(nome, n, p, ids) {
-  const i = p ? estado.prateleiras.indexOf(p) : -1;
+  const irmas = p ? filhasDe(p.paiId) : [], i = irmas.indexOf(p);
   return el('div', { className: 'cab' }, el('h2', { textContent: nome }, el('small', { textContent: `${n}${p && !p.visivel ? ', oculta no app' : ''}` })),
     ...(ids?.length > 1 ? [bt('Ordenar por título', async () => { const l = [...ids].sort((a, b) => naturais.compare(estado.itens[a].titulo, estado.itens[b].titulo)); if (p) p.itens = l; else estado.soltos = l; await enviarOrdem(); toast('Em ordem de título'); })] : []),
-    ...(p ? [bt('↑', () => moverPrateleira(i, -1), { ariaLabel: `Subir ${nome}`, title: 'Subir', disabled: i === 0 }), bt('↓', () => moverPrateleira(i, 1), { ariaLabel: `Descer ${nome}`, title: 'Descer', disabled: i === estado.prateleiras.length - 1 }),
+    ...(p ? [bt('Nova subpasta', async () => { const x = await perguntar(`Nova pasta dentro de "${p.nome}"`, { campo: '', ok: 'Criar' }); if (x) { vista = (await criarPrateleira(x, p.id)).id; await carregar(); } }),
+      bt('↑', () => moverPrateleira(p, -1), { ariaLabel: `Subir ${nome}`, title: 'Subir', disabled: i === 0 }), bt('↓', () => moverPrateleira(p, 1), { ariaLabel: `Descer ${nome}`, title: 'Descer', disabled: i === irmas.length - 1 }),
       bt(p.visivel ? 'Ocultar' : 'Mostrar', async () => { await api(`/prateleiras/${p.id}`, 'PUT', { visivel: !p.visivel }); await carregar(); }),
-      bt('Renomear', async () => { const x = await perguntar('Renomear prateleira', { campo: p.nome, ok: 'Salvar' }); if (x) { await api(`/prateleiras/${p.id}`, 'PUT', { nome: x }); await carregar(); } }),
-      bt('Excluir', async () => { if (await perguntar(`Excluir "${p.nome}"?`, { texto: 'Os quadrinhos dela não são apagados: vão para "Sem prateleira".', ok: 'Excluir prateleira' })) { await api(`/prateleiras/${p.id}`, 'DELETE'); await carregar(); } })] : []));
+      bt('Editar', () => editarPasta(p)),
+      bt('Excluir', async () => { const pai = estado.prateleiras.find((x) => x.id === p.paiId); if (await perguntar(`Excluir a pasta "${p.nome}"?`, { texto: `Os quadrinhos e as subpastas não são apagados: vão para ${pai ? `"${pai.nome}"` : 'fora dela'}.`, ok: 'Excluir pasta' })) { await api(`/prateleiras/${p.id}`, 'DELETE'); vista = pai?.id || 'todas'; await carregar(); } })] : []));
 }
 const vazio = (t, ...f) => el('div', { className: 'vazio' }, t, ...f);
 function desenharMiolo() {
   const busca = $('busca').value.trim(), alvo = $('estante'), rola = scrollY; $('titulo').replaceChildren();
   if (busca) {
     const ids = idsDaVista(); $('titulo').append(cabeca(`Resultados para "${busca}"`, ids.length));
-    alvo.replaceChildren(ids.length ? grade(ids, null, false, true) : vazio('Nenhum quadrinho ou prateleira com esse nome.', bt('Limpar busca', () => { $('busca').value = ''; desenhar(); })));
+    alvo.replaceChildren(ids.length ? grade(ids, null, false, true) : vazio('Nenhum quadrinho ou pasta com esse nome.', bt('Limpar busca', () => { $('busca').value = ''; desenhar(); })));
   } else if (vista === 'atencao') {
     const ids = idsAtencao(); $('titulo').append(cabeca('Pedem atenção', ids.length));
     alvo.replaceChildren(vazio('Links com erro, sem capa ou com capa provisória. Arraste para esta página os arquivos que você baixou: cada um vira a capa do quadrinho com o mesmo nome de arquivo. Também dá para selecionar vários e usar "Ler de novo".'), grade(ids, null, false, true));
   } else {
-    const uma = (p) => { const ids = p ? p.itens : estado.soltos; const geral = vista === 'todas'; return [geral ? el('div', { className: 'cab' }, el('h2', { textContent: p ? p.nome : 'Sem prateleira' }, el('small', { textContent: `${ids.length}${p && !p.visivel ? ', oculta no app' : ''}` })), bt('Organizar', () => { vista = p?.id || 'soltos'; desenhar(); scrollTo(0, 0); })) : cabeca(p ? p.nome : 'Sem prateleira', ids.length, p, ids), ...(ids.length ? [] : [vazio('Vazia. Arraste capas para cá ou use "Adicionar links".')]), grade(ids, p?.id, true)]; };
-    if (vista === 'todas') alvo.replaceChildren(...(estado.soltos.length ? uma(null) : []), ...estado.prateleiras.flatMap(uma), ...(estado.prateleiras.length || estado.soltos.length ? [] : [vazio('Crie uma prateleira na lista e depois toque em "Adicionar links".')]));
+    const geral = vista === 'todas';
+    const uma = (p) => {
+      const ids = p ? p.itens : estado.soltos, subs = p ? filhasDe(p.id) : [];
+      const topo = geral ? el('div', { className: 'cab' }, el('h2', { textContent: p ? caminhoDe(p) : 'Sem pasta' }, el('small', { textContent: `${ids.length}${p && !p.visivel ? ', oculta no app' : ''}` })), bt('Organizar', () => { vista = p?.id || 'soltos'; desenhar(); scrollTo(0, 0); }))
+        : cabeca(p ? p.nome : 'Sem pasta', ids.length, p, ids);
+      const pai = p && !geral && estado.prateleiras.find((x) => x.id === p.paiId);
+      return [...(pai ? [bt(`‹ ${caminhoDe(pai)}`, () => { vista = pai.id; desenhar(); }, { className: 'liso subir' })] : []), topo,
+        ...(p && !geral ? [p.descricao ? el('p', { className: 'descPasta', textContent: p.descricao }) : bt('Adicionar descrição', () => editarPasta(p, true), { className: 'liso addDesc' })] : []),
+        ...(subs.length && !geral ? [el('div', { className: 'subs' }, ...subs.map((f) => { const b = bt(f.nome, () => { vista = f.id; desenhar(); scrollTo(0, 0); }); b.append(el('small', { textContent: totalDe(f) })); return b; }))] : []),
+        ...(ids.length || (geral && subs.length) ? [] : [vazio('Nenhum quadrinho aqui. Arraste capas para cá ou use "Adicionar links".')]), ...(geral && !ids.length ? [] : [grade(ids, p?.id, true)])];
+    };
+    if (vista === 'todas') alvo.replaceChildren(...(estado.soltos.length ? uma(null) : []), ...emArvore().filter(({ p }) => p.itens.length || !filhasDe(p.id).length).flatMap(({ p }) => uma(p)), ...(estado.prateleiras.length || estado.soltos.length ? [] : [vazio('Crie uma pasta na lista e depois toque em "Adicionar links".')]));
     else alvo.replaceChildren(...uma(estado.prateleiras.find((p) => p.id === vista) || null));
   }
   scrollTo(0, rola);
@@ -131,14 +164,14 @@ function soltar(ev) {
 }
 async function moverPara(ids, prateleiraId) {
   await api('/itens/lote', 'POST', { ids, acao: 'mover', prateleiraId }); marcados.clear(); await carregar();
-  toast(`${ids.length === 1 ? 'Movido' : `${ids.length} movidos`} para ${estado.prateleiras.find((p) => p.id === prateleiraId)?.nome || 'Sem prateleira'}`);
+  toast(`${ids.length === 1 ? 'Movido' : `${ids.length} movidos`} para ${estado.prateleiras.find((p) => p.id === prateleiraId)?.nome || 'Sem pasta'}`);
 }
 async function enviarOrdem() {
   try { await api('/ordem', 'PUT', { prateleiras: estado.prateleiras.map(({ id, itens }) => ({ id, itens })), soltos: estado.soltos }); } finally { await carregar(); }
 }
-async function moverPrateleira(i, d) { const l = estado.prateleiras; [l[i], l[i + d]] = [l[i + d], l[i]]; await enviarOrdem(); }
-new Sortable($('menu'), { animation: 120, delay: 180, delayOnTouchOnly: true, onStart: () => { arrastando = true; }, onEnd: () => { arrastando = false; tentar(async () => {
-  const o = [...$('menu').children].map((l) => l.dataset.id); estado.prateleiras.sort((a, b) => o.indexOf(a.id) - o.indexOf(b.id)); await enviarOrdem(); }); } });
+async function moverPrateleira(p, d) { const l = estado.prateleiras, irmas = filhasDe(p.paiId), o = irmas[irmas.indexOf(p) + d], a = l.indexOf(p), b = l.indexOf(o); [l[a], l[b]] = [l[b], l[a]]; await enviarOrdem(); }
+new Sortable($('menu'), { animation: 120, filter: '.seta', preventOnFilter: false, delay: 180, delayOnTouchOnly: true, onStart: () => { arrastando = true; }, onEnd: () => { arrastando = false; tentar(async () => {
+  const o = [...$('menu').children].map((l) => l.dataset.id), v = (p) => { const k = o.indexOf(p.id); return k < 0 ? 1e6 : k; }; estado.prateleiras.sort((a, b) => v(a) - v(b)); await enviarOrdem(); }); } });
 
 /* ---------- seleção ---------- */
 function marcar(id, faixa) {
@@ -154,13 +187,14 @@ function desenharLote() {
 }
 $('loteMover').onchange = () => tentar(async () => {
   let v = $('loteMover').value; if (v === '-') return; const ids = [...marcados];
-  if (v === '+') { const n = await perguntar('Nova prateleira', { campo: '', ok: 'Criar e mover' }); if (!n) return desenharLote(); v = (await criarPrateleira(n)).id; }
+  if (v === '+') { const n = await perguntar('Nova pasta', { texto: 'Para criar uma dentro da outra, use barra: Histórias Brasileiras/Curupira', campo: '', ok: 'Criar e mover' }); if (!n) return desenharLote(); v = (await criarPrateleira(n)).id; }
   await moverPara(ids, v || null);
 });
 document.querySelectorAll('[data-acao]').forEach((b) => { b.onclick = () => tentar(async () => {
   const ids = [...marcados], n = ids.length, acao = b.dataset.acao;
   if (acao === 'excluir' && !await perguntar(`Excluir ${n} ${n === 1 ? 'quadrinho' : 'quadrinhos'}?`, { texto: 'Saem do site e do app. Os arquivos no Telegram não são afetados.', ok: 'Excluir' })) return;
-  await api('/itens/lote', 'POST', { ids, acao }); marcados.clear(); await carregar();
+  const { feitos } = await api('/itens/lote', 'POST', { ids, acao }); marcados.clear(); await carregar();
+  toast({ mostrar: resumoNoApp(ids), esconder: `${feitos} ${feitos === 1 ? 'escondido' : 'escondidos'} do app`, reler: `Lendo ${feitos} de novo`, excluir: `${feitos} ${feitos === 1 ? 'excluído' : 'excluídos'}` }[acao]);
 }); });
 $('loteTodos').onclick = () => { idsDaVista().forEach((id) => marcados.add(id)); atualizarMarcas(); };
 $('loteLimpar').onclick = () => { marcados.clear(); atualizarMarcas(); };
@@ -175,7 +209,25 @@ function editarTitulo(botao, i) {
 }
 
 /* ---------- prateleiras e links ---------- */
-async function criarPrateleira(nome) { const ja = estado.prateleiras.find((p) => chave(p.nome) === chave(nome)); return ja || api('/prateleiras', 'POST', { nome }); }
+async function criarPrateleira(caminho, paiId = null) { // aceita "Histórias Brasileiras/Curupira" e aproveita as que já existem
+  let p = null;
+  for (const nome of caminho.split('/').map((x) => x.trim()).filter(Boolean)) {
+    const pai = p?.id || paiId; p = filhasDe(pai).find((x) => chave(x.nome) === chave(nome));
+    if (!p) { p = await api('/prateleiras', 'POST', { nome, paiId: pai }); estado.prateleiras.push(p); }
+  }
+  if (!p) throw new Error('Dê um nome para a pasta.');
+  return p;
+}
+let pastaAtual;
+function editarPasta(p, naDescricao) {
+  pastaAtual = p; $('fNome').value = p.nome; $('fDescricao').value = p.descricao || ''; $('fErro').textContent = '';
+  const fora = new Set(dentroDe(p.id)); // não pode entrar nela mesma
+  $('fPai').replaceChildren(el('option', { value: '', textContent: 'Nenhuma (fica na lista principal)' }), ...emArvore().filter(({ p: x }) => !fora.has(x.id)).map(({ p: x }) => el('option', { value: x.id, textContent: caminhoDe(x) })));
+  $('fPai').value = p.paiId || ''; $('dlgPasta').showModal(); if (naDescricao) $('fDescricao').focus();
+}
+$('formPasta').onsubmit = async (e) => { e.preventDefault(); try {
+  await api(`/prateleiras/${pastaAtual.id}`, 'PUT', { nome: $('fNome').value, descricao: $('fDescricao').value, paiId: $('fPai').value || null }); $('dlgPasta').close(); await carregar();
+} catch (x) { $('fErro').textContent = x.message; } };
 $('busca').oninput = desenhar;
 $('novaPrateleira').onsubmit = (e) => { e.preventDefault(); tentar(async () => { const n = $('nomeNova').value.trim(); if (!n) return $('nomeNova').focus(); vista = (await criarPrateleira(n)).id; $('nomeNova').value = ''; $('busca').value = ''; await carregar(); }); };
 $('btAdicionar').onclick = () => { preencher($('destino'), estado.prateleiras.some((p) => p.id === vista) ? vista : '', true); $('destinoNova').hidden = true; $('resultado').replaceChildren(); $('dlgAdicionar').showModal(); $('links').focus(); };
@@ -184,7 +236,7 @@ $('importar').onsubmit = async (ev) => {
   ev.preventDefault();
   try {
     let p = $('destino').value;
-    if (p === '+') { const n = $('destinoNova').value.trim(); if (!n) throw new Error('Dê um nome para a nova prateleira.'); p = (await criarPrateleira(n)).id; }
+    if (p === '+') { const n = $('destinoNova').value.trim(); if (!n) throw new Error('Dê um nome para a nova pasta.'); p = (await criarPrateleira(n)).id; }
     const d = await api('/importar', 'POST', { links: $('links').value, prateleiraId: p || null, publicar: $('publicar').checked });
     $('links').value = d.recusados.filter((r) => !r.motivo.includes('já está')).map((r) => r.link).join('\n');
     if (d.criados.length) { vista = p || 'soltos'; $('busca').value = ''; }
@@ -242,7 +294,7 @@ function abrirItem(id) {
   const i = atual = estado.itens[id]; pintarCapa($('dCapa'), i);
   $('dTitulo').value = i.titulo; $('dDescricao').value = i.descricao; $('dLink').value = i.link; $('dPublicado').checked = i.publicado;
   preencher($('dPrateleira'), prateleiraDe(id)?.id);
-  $('dMeta').textContent = [i.arquivo, tam(i.tamanho)].filter(Boolean).join(', '); $('dErro').textContent = i.aviso || ''; $('dArquivo').value = '';
+  $('dMeta').textContent = [i.arquivo, tam(i.tamanho)].filter(Boolean).join(', '); $('dNoApp').textContent = noApp(i).ok ? 'Agora: aparece no app.' : `Agora: ${noApp(i).t.replace(/^./, (x) => x.toLowerCase())}.`; $('dErro').textContent = i.aviso || ''; $('dArquivo').value = '';
   $('dlgItem').showModal();
 }
 const noDialogo = async (f) => { try { await f(); } catch (e) { $('dErro').textContent = e.message; } };
@@ -293,8 +345,8 @@ addEventListener('drop', (e) => {
   if (aberto) noDialogo(() => soltarArquivos(fs.slice(0, 1), alvo)); else tentar(() => soltarArquivos(fs, alvo));
 });
 $('formItem').onsubmit = (ev) => { ev.preventDefault(); noDialogo(async () => {
-  await api(`/itens/${atual.id}`, 'PUT', { titulo: $('dTitulo').value, descricao: $('dDescricao').value, link: $('dLink').value, publicado: $('dPublicado').checked, prateleiraId: $('dPrateleira').value || null });
-  $('dlgItem').close(); await carregar();
+  await api(`/itens/${atual.id}`, 'PUT', { titulo: $('dTitulo').value, descricao: $('dDescricao').value, link: $('dLink').value, publicado: $('dPublicado').checked, mostrarAssim: true, prateleiraId: $('dPrateleira').value || null });
+  const id = atual.id; $('dlgItem').close(); await carregar(); toast(`Salvo. ${resumoNoApp([id])}`);
 }); };
 $('dReler').onclick = async () => { if (await perguntar('Ler do Telegram de novo?', { texto: 'Título, descrição e capa voltam para os automáticos.', ok: 'Ler de novo' })) noDialogo(async () => { await api(`/itens/${atual.id}/reler`, 'POST', {}); $('dlgItem').close(); await carregar(); }); };
 $('dExcluir').onclick = async () => { if (await perguntar(`Excluir "${atual.titulo}"?`, { texto: 'Ele sai do site e do app. O arquivo no Telegram não é afetado.', ok: 'Excluir' })) noDialogo(async () => { await api(`/itens/${atual.id}`, 'DELETE'); $('dlgItem').close(); await carregar(); }); };

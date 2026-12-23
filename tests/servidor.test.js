@@ -85,6 +85,9 @@ test('API: login, importação, edição, ordem e catálogo público', async (t)
   assert.equal(imp.d.criados.length, 3); assert.equal(imp.d.recusados.length, 2);
   let e; for (let i = 0; i < 60; i++) { e = (await api('GET', '/admin/estado')).d; if (Object.values(e.itens).every((x) => ['pronto', 'erro'].includes(x.situacao))) break; await new Promise((r) => setTimeout(r, 50)); }
   const [a, b, c] = imp.d.criados; assert.equal(e.itens[a].titulo, 'Gibi 1'); assert.equal(e.itens[c].situacao, 'erro');
+  assert.ok(!(await api('GET', '/catalogo')).d.prateleiras.some((p) => p.itens.some((i) => i.id === c))); // erro de leitura: fora até o admin decidir
+  await api('POST', '/admin/itens/lote', { ids: [c], acao: 'mostrar' });
+  assert.ok((await api('GET', '/catalogo')).d.prateleiras.some((p) => p.itens.some((i) => i.id === c)));
   await api('PUT', `/admin/itens/${a}`, { titulo: 'Título meu', prateleiraId: p2.id });
   await api('PUT', `/admin/itens/${c}`, { publicado: false });
   await api('PUT', '/admin/ordem', { prateleiras: [{ id: p2.id, itens: [b, a, 'inventado', '__proto__'] }, { id: p1.id, itens: [b] }], soltos: [] });
@@ -109,4 +112,38 @@ test('casar arquivo baixado com o quadrinho do catálogo', async () => {
   assert.equal(casar({ name: 'Guerras Secretas 01 de 09 (2015).pdf', size: 3e6 }, itens), null);
   assert.equal(casar({ name: 'Outro.cbr', size: 5100 }, itens)?.id, 'c');
   assert.equal(casar({ name: 'Nada.pdf', size: 1 }, itens), null);
+});
+
+test('quadros: exemplo, vão preto, sem margem, balão por cima do vão e scan amarelado', async () => {
+  const { acharQuadro } = await import('../leitor/src/quadro.js');
+  const perto = (b, q, t, msg) => { assert.ok(b, `não achou: ${msg}`); for (const [k, v] of Object.entries({ x: q[0], y: q[1], w: q[2], h: q[3] })) assert.ok(Math.abs(b[k] - v) < t, `${msg}: ${k} ${b[k]} esperado ${v}`); };
+  const Q = { 2: [[50, 50, 1100, 560], [50, 650, 530, 560], [620, 650, 530, 560], [50, 1250, 1100, 500]], 3: [[50, 50, 530, 700], [620, 50, 530, 700], [50, 790, 1100, 960]] };
+  for (const n of [2, 3]) for (const jpeg of [undefined, () => {}]) { const { img, k } = await pagina(n, jpeg);
+    for (const q of Q[n]) for (const [u, v] of [[0.5, 0.5], [0.1, 0.9], [0.9, 0.15]]) perto(acharQuadro(img, (q[0] + q[2] * u) * k, (q[1] + q[3] * v) * k), q.map((z) => z * k), 14, `página ${n} ${q}`);
+    assert.ok(!acharQuadro(img, 600 * k, 8 * k)); }
+  const { img: capa, k } = await pagina(1); perto(acharQuadro(capa, 600 * k, 1100 * k), [0, 432 * k, 733, 1100 - 432 * k], 14, 'cena da capa'); assert.ok(!acharQuadro(capa, 140 * k, 150 * k) || acharQuadro(capa, 140 * k, 150 * k).w > 600);
+  const montar = (fundo, quadros, extra) => { const c = createCanvas(700, 1000), g = c.getContext('2d'); g.fillStyle = fundo; g.fillRect(0, 0, 700, 1000);
+    quadros.forEach((q, i) => { const gr = g.createLinearGradient(q[0], q[1], q[0] + q[2], q[1] + q[3]); gr.addColorStop(0, ['#357', '#a53', '#583', '#739'][i % 4]); gr.addColorStop(1, '#dca'); g.fillStyle = gr; g.fillRect(...q); }); extra?.(g); return g.getImageData(0, 0, 700, 1000); };
+  const grade = [[30, 30, 310, 450], [360, 30, 310, 450], [30, 500, 640, 470]];
+  for (const f of ['#000', '#fff', '#efe3c4']) { const im = montar(f, grade); for (const q of grade) perto(acharQuadro(im, q[0] + q[2] / 2, q[1] + q[3] / 2), q, 8, `fundo ${f}`); }
+  const sangra = [[0, 0, 342, 490], [358, 0, 342, 490], [0, 506, 700, 494]], s = montar('#fff', sangra); for (const q of sangra) perto(acharQuadro(s, q[0] + q[2] / 2, q[1] + q[3] / 2), q, 8, 'sem margem');
+  const b = montar('#fff', grade, (g) => { g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 3; g.beginPath(); g.ellipse(350, 120, 90, 45, 0, 0, 7); g.fill(); g.stroke(); });
+  for (const q of grade) perto(acharQuadro(b, q[0] + q[2] / 2, q[1] + q[3] * 0.7), q, 10, 'balão no vão');
+});
+test('subpastas: árvore, descrição, ciclo, ocultar e excluir', async (t) => {
+  const { abrirStore } = await import('../server/store.js');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'gib-s-')); t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(d, 'catalogo.json'), JSON.stringify({ versao: 1, itens: {}, soltos: [], prateleiras: [{ id: 'velha', nome: 'Da versão 1.3', visivel: true, itens: [] }] }));
+  const s = abrirStore(d), hb = s.criarPrateleira('Histórias Brasileiras'), cu = s.criarPrateleira('Curupira', hb.id), sa = s.criarPrateleira('Saci', hb.id), vz = s.criarPrateleira('Vazia', hb.id);
+  s.criarItem({ titulo: 'C1', situacao: 'pronto', link: 'a' }, cu.id); s.criarItem({ titulo: 'S1', situacao: 'pronto', link: 'b' }, sa.id); s.criarItem({ titulo: 'V', situacao: 'pronto', link: 'c' }, 'velha');
+  s.editarPrateleira(cu.id, { descricao: 'Protetor das matas' });
+  let c = s.catalogoPublico().prateleiras;
+  assert.deepEqual(c.map((p) => p.caminho.join('/')), ['Da versão 1.3', 'Histórias Brasileiras', 'Histórias Brasileiras/Curupira', 'Histórias Brasileiras/Saci']);
+  assert.equal(c[2].descricao, 'Protetor das matas'); assert.equal(c[2].paiId, hb.id);
+  assert.throws(() => s.editarPrateleira(hb.id, { paiId: cu.id }), /dentro dela mesma/); assert.throws(() => s.editarPrateleira(hb.id, { paiId: hb.id }), /dentro dela mesma/);
+  assert.throws(() => s.criarPrateleira('x', 'nada'), /não encontrada/);
+  s.ordenar({ prateleiras: [{ id: sa.id, itens: sa.itens }, { id: hb.id, itens: [] }], soltos: [] }); assert.equal(s.tudo().prateleiras.find((p) => p.id === cu.id).paiId, hb.id);
+  s.editarPrateleira(hb.id, { visivel: false }); assert.deepEqual(s.catalogoPublico().prateleiras.map((p) => p.nome), ['Da versão 1.3']); s.editarPrateleira(hb.id, { visivel: true });
+  s.excluirPrateleira(cu.id); c = s.catalogoPublico().prateleiras.find((p) => p.id === hb.id); assert.equal(c.itens[0].titulo, 'C1');
+  s.excluirPrateleira(hb.id); assert.equal(s.tudo().prateleiras.find((p) => p.id === sa.id).paiId, null); assert.equal(s.tudo().soltos.length, 1); assert.ok(vz);
 });

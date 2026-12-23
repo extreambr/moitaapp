@@ -1,5 +1,6 @@
 // Tela de leitura: virar página, pinça, e o zoom no balão com um toque.
 import { acharBalao } from './balao.js';
+import { acharQuadro } from './quadro.js';
 
 const LADO_ANALISE = 1100;
 const reduz = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -8,7 +9,7 @@ const lim = (v, a, b) => Math.min(b, Math.max(a, v));
 export class Leitura {
   constructor(raiz, { aoMudar, aoTocar }) {
     this.raiz = raiz; this.aoMudar = aoMudar; this.aoTocar = aoTocar;
-    this.paginas = new Map(); this.dedos = new Map(); this.livro = null; this.ligado = true;
+    this.paginas = new Map(); this.dedos = new Map(); this.livro = null; this.ligado = true; this.quadros = true; this.quadro = null;
     this.veu = raiz.querySelector('.veu');
     const o = { passive: false };
     raiz.addEventListener('pointerdown', (e) => this.desce(e), o);
@@ -22,7 +23,7 @@ export class Leitura {
     addEventListener('resize', () => { if (this.livro) { this.fecharBalao(); this.zerar(); this.pintar(); } });
   }
   abrir(livro, pagina, direitaEsquerda) {
-    this.fechar(); this.livro = livro; this.dir = direitaEsquerda ? -1 : 1;
+    this.fechar(); this.soltarQuadro(); this.livro = livro; this.dir = direitaEsquerda ? -1 : 1;
     this.z = { s: 1, x: 0, y: 0 }; this.i = lim(pagina, 0, livro.total - 1); this.dx = 0;
     this.vai(this.i);
   }
@@ -54,7 +55,7 @@ export class Leitura {
   }
   get atual() { return this.paginas.get(this.i); }
   medidas(t) { const W = this.raiz.clientWidth, H = this.raiz.clientHeight, k = Math.min(W / t.width, H / t.height); return { W, H, w: t.width * k, h: t.height * k }; }
-  zerar() { // de lado, começa ocupando a largura; em pé, a página inteira
+  zerar() { this.soltarQuadro(); // de lado, começa ocupando a largura; em pé, a página inteira
     this.z = { s: 1, x: 0, y: 0 };
     const t = this.atual?.tela; if (!t) return;
     const m = this.medidas(t);
@@ -73,6 +74,7 @@ export class Leitura {
         const mx = Math.max(0, (m.w * this.z.s - m.W) / 2), my = Math.max(0, (m.h * this.z.s - m.H) / 2);
         this.z.x = lim(this.z.x, -mx, mx); this.z.y = lim(this.z.y, -my, my); this.folga = mx;
         st.transform = `translate(${this.z.x}px,${this.z.y}px) scale(${this.z.s})`;
+        this.posicionarFoco(m);
       } else st.transform = '';
     }
   }
@@ -86,7 +88,7 @@ export class Leitura {
   }
   zoomEm(s, cx, cy) {
     const r = this.raiz.getBoundingClientRect(), x = cx - r.left - r.width / 2, y = cy - r.top - r.height / 2;
-    s = lim(s, 1, 6); const k = s / this.z.s;
+    this.soltarQuadro(); s = lim(s, 1, 6); const k = s / this.z.s;
     this.z.x = x - (x - this.z.x) * k; this.z.y = y - (y - this.z.y) * k; this.z.s = s; this.pintar();
   }
 
@@ -118,6 +120,7 @@ export class Leitura {
       this.z.x += mx - g.mx; this.z.y += my - g.my; g.mx = mx; g.my = my; this.pintar(); return;
     }
     const dx = e.clientX - g.x, dy = e.clientY - g.y;
+    if (this.atual?.tela) this.atual.tela.style.transition = '';
     if (!g.mexeu && Math.hypot(dx, dy) > 10) { g.mexeu = true; clearTimeout(this.segura); if (!g.usado) this.fecharBalao(); }
     if (!g.mexeu || g.usado) return;
     if (this.z.s > 1.01) {
@@ -144,10 +147,51 @@ export class Leitura {
     const tinha = Boolean(this.balao);
     if (this.ligado && this.balaoEm(x, y)) return;
     if (tinha) return this.fecharBalao();
-    const r = this.raiz.getBoundingClientRect(), f = (x - r.left) / r.width;
-    if (this.z.s <= (this.inicial || 1) + 0.05 && (f < 0.2 || f > 0.8)) this.virar((f > 0.5 ? 1 : -1) * this.dir);
-    else this.aoTocar();
+    if (!this.raiz.parentElement.classList.contains('imersivo')) return this.aoTocar(); // controles na tela: some com eles
+    const r = this.raiz.getBoundingClientRect(), f = (x - r.left) / r.width, borda = this.quadros ? 0.13 : 0.2;
+    if (!this.quadro) {
+      if (this.z.s <= (this.inicial || 1) + 0.05 && (f < borda || f > 1 - borda)) return this.virar((f > 0.5 ? 1 : -1) * this.dir);
+      if (y - r.top < r.height * 0.09) return this.aoTocar(); // topo da tela: sempre os controles
+    }
+    if (this.quadros && this.quadroEm(x, y)) return;
+    if (this.quadro) this.sairQuadro(); else this.aoTocar();
   }
+
+  /* ---------- zoom no quadro (cena) ---------- */
+  analisar(p) {
+    if (p.analise) return p.analise;
+    const t = p.tela, k = Math.min(1, LADO_ANALISE / Math.max(t.width, t.height));
+    const c = document.createElement('canvas'); c.width = Math.round(t.width * k); c.height = Math.round(t.height * k);
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(t, 0, 0, c.width, c.height);
+    return (p.analise = g.getImageData(0, 0, c.width, c.height));
+  }
+  quadroEm(x, y) {
+    const p = this.atual, t = p?.tela; if (!t) return false;
+    const r = t.getBoundingClientRect(), u = (x - r.left) / r.width, v = (y - r.top) / r.height;
+    if (u < 0 || v < 0 || u > 1 || v > 1) return false;
+    const a = this.analisar(p), b = acharQuadro(a, u * a.width, v * a.height); if (!b) return false;
+    const q = { x: b.x / a.width, y: b.y / a.height, w: b.w / a.width, h: b.h / a.height }, at = this.quadro;
+    if (at && Math.abs(at.x - q.x) + Math.abs(at.y - q.y) + Math.abs(at.w - q.w) + Math.abs(at.h - q.h) < 0.04) return false; // o mesmo: fecha
+    const m = this.medidas(t), cabe = Math.min((m.W * 0.97) / (q.w * m.w), (m.H * 0.94) / (q.h * m.h));
+    // quadro largo com o celular em pé quase não cresce: amplia mais, em volta de onde tocou, e dá para arrastar
+    const s = lim(cabe < 1.6 ? Math.min(1.9, (m.H * 0.94) / (q.h * m.h)) : cabe, 1, 6);
+    if (s <= this.z.s + 0.05 && !at && s < 1.1) return false;
+    const meio = (ini, tam, toque, tela, pagina) => { // centro, em fração da página
+      const meia = tela / (2 * pagina * s); return tam / 2 <= meia ? ini + tam / 2 : lim(toque, ini + meia, ini + tam - meia);
+    };
+    const cx = meio(q.x, q.w, u, m.W, m.w), cy = meio(q.y, q.h, v, m.H, m.h);
+    const volta = at ? this.volta : { ...this.z };
+    this.soltarQuadro(); this.quadro = q; this.volta = volta;
+    this.foco = document.createElement('div'); this.foco.className = 'foco'; p.el.append(this.foco);
+    this.z = { s, x: (0.5 - cx) * m.w * s, y: (0.5 - cy) * m.h * s }; this.deslizar(t); this.pintar(); return true;
+  }
+  deslizar(t) { if (reduz()) return; t.style.transition = 'transform .22s cubic-bezier(.2,.8,.3,1)'; clearTimeout(this.fimDesliza); this.fimDesliza = setTimeout(() => { t.style.transition = ''; }, 240); }
+  posicionarFoco(m) {
+    if (!this.foco) return; const q = this.quadro, s = this.z.s, w = m.w * s, h = m.h * s;
+    Object.assign(this.foco.style, { left: `${m.W / 2 + this.z.x - w / 2 + q.x * w}px`, top: `${m.H / 2 + this.z.y - h / 2 + q.y * h}px`, width: `${q.w * w}px`, height: `${q.h * h}px` });
+  }
+  soltarQuadro() { this.foco?.remove(); this.foco = this.quadro = null; }
+  sairQuadro() { const v = this.volta, t = this.atual?.tela; this.soltarQuadro(); if (v) this.z = v; if (t) this.deslizar(t); this.pintar(); }
 
   /* ---------- zoom no balão ---------- */
   balaoEm(x, y) {
@@ -158,13 +202,7 @@ export class Leitura {
     const p = this.atual, t = p?.tela; if (!t) return false;
     const r = t.getBoundingClientRect(), u = (x - r.left) / r.width, v = (y - r.top) / r.height;
     if (u < 0 || v < 0 || u > 1 || v > 1) return false;
-    if (!p.analise) {
-      const k = Math.min(1, LADO_ANALISE / Math.max(t.width, t.height));
-      const c = document.createElement('canvas'); c.width = Math.round(t.width * k); c.height = Math.round(t.height * k);
-      const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(t, 0, 0, c.width, c.height);
-      p.analise = g.getImageData(0, 0, c.width, c.height);
-    }
-    const a = p.analise, b = acharBalao(a, u * a.width, v * a.height);
+    const a = this.analisar(p), b = acharBalao(a, u * a.width, v * a.height);
     if (!b) return false;
     this.fecharBalao(); this.mostrarBalao(t, a, b, r); return true;
   }

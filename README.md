@@ -38,6 +38,8 @@ Sem os dois segredos o APK também é gerado, mas cada um com uma assinatura dif
 
 - Item da biblioteca externa: "Baixar no Telegram" abre a mensagem. Depois de baixar, toque no arquivo e escolha Gibiteca. O app reconhece o arquivo pelo nome e tamanho e usa a capa e o título do site.
 - Prateleiras de mesmo nome nas duas bibliotecas aparecem como uma só quando os dois filtros estão ligados.
+- Pastas podem ter subpastas. No admin, digite `Histórias Brasileiras/Curupira` para criar as duas de uma vez.
+- Toque em um quadro (cena) amplia o quadro; toque no topo da tela mostra os controles.
 - Toque no balão amplia; toque em outro balão troca; toque fora fecha. Segurar o dedo ou usar a pinça dá zoom livre.
 
 ## Desenvolvimento

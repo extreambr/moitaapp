@@ -52,32 +52,49 @@ export function abrirStore(pasta) {
     item,
     porLink: (link) => Object.values(db.itens).find((i) => i.link === link),
 
-    // o que ainda não foi lido (ou deu erro) não aparece no app com título provisório
+    // o que ainda não foi lido (ou deu erro) não aparece no app com título provisório, a não ser que o admin mande mostrar (mostrarAssim)
     catalogoPublico() {
-      const pub = (ids) => ids.map((id) => db.itens[id]).filter((i) => i?.publicado && (i.arquivo || i.editado.titulo || i.situacao === 'pronto')).map((i) => ({
+      const pub = (ids) => ids.map((id) => db.itens[id]).filter((i) => i?.publicado && (i.arquivo || i.editado.titulo || i.mostrarAssim || i.situacao === 'pronto')).map((i) => ({
         id: i.id, titulo: i.titulo, descricao: i.descricao, link: i.link,
         capa: i.capa ? `/capas/${i.capa}` : null, arquivo: i.arquivo, tamanho: i.tamanho,
       }));
-      const prateleiras = db.prateleiras.filter((p) => p.visivel)
-        .map((p) => ({ id: p.id, nome: p.nome, itens: pub(p.itens) }));
+      // pasta escondida esconde também o que está dentro dela; pasta sem nada publicado não aparece
+      const filhas = (id) => db.prateleiras.filter((p) => (p.paiId || null) === id);
+      const saida = [];
+      const visitar = (p, caminho) => {
+        if (!p.visivel) return false;
+        const eu = { id: p.id, nome: p.nome, paiId: p.paiId || null, caminho: [...caminho, p.nome], descricao: p.descricao || '', itens: pub(p.itens) }, pos = saida.push(eu) - 1;
+        const tem = filhas(p.id).map((f) => visitar(f, eu.caminho)).some(Boolean) || eu.itens.length > 0;
+        if (!tem) saida.splice(pos, 1); return tem;
+      };
+      filhas(null).forEach((p) => visitar(p, []));
       const soltos = pub(db.soltos);
-      if (soltos.length) prateleiras.push({ id: 'soltos', nome: 'Outros', itens: soltos });
-      return { atualizadoEm: db.atualizadoEm, prateleiras: prateleiras.filter((p) => p.itens.length) };
+      if (soltos.length) saida.push({ id: 'soltos', nome: 'Outros', paiId: null, caminho: ['Outros'], descricao: '', itens: soltos });
+      return { atualizadoEm: db.atualizadoEm, prateleiras: saida };
     },
 
-    criarPrateleira(nome) {
-      const p = { id: randomUUID(), nome, visivel: true, itens: [] };
+    criarPrateleira(nome, paiId = null) {
+      if (paiId) lista(paiId); // confere se existe
+      const p = { id: randomUUID(), nome, visivel: true, paiId, descricao: '', itens: [] };
       db.prateleiras.push(p); gravar(); return p;
     },
-    editarPrateleira(id, { nome, visivel }) {
-      const p = db.prateleiras.find((x) => x.id === id);
-      if (!p) throw erro(404, 'Prateleira não encontrada');
+    editarPrateleira(id, { nome, visivel, descricao, paiId }) {
+      const acha = (x) => db.prateleiras.find((p) => p.id === x), p = acha(id);
+      if (!p) throw erro(404, 'Pasta não encontrada');
+      if (paiId !== undefined) {
+        if (paiId && !acha(paiId)) throw erro(404, 'Pasta de destino não encontrada');
+        for (let q = paiId; q; q = acha(q)?.paiId) if (q === id) throw erro(400, 'Uma pasta não pode ficar dentro dela mesma');
+        p.paiId = paiId || null;
+      }
       if (nome !== undefined) p.nome = nome;
       if (visivel !== undefined) p.visivel = visivel;
+      if (descricao !== undefined) p.descricao = descricao;
       gravar(); return p;
     },
-    excluirPrateleira(id) { // os quadrinhos dela voltam para "sem prateleira"
-      db.soltos.push(...lista(id));
+    excluirPrateleira(id) { // o que está dentro sobe um nível: vai para a pasta de cima ou "sem pasta"
+      const itens = lista(id), pai = db.prateleiras.find((p) => p.id === id).paiId || null;
+      lista(pai).push(...itens);
+      for (const f of db.prateleiras) if (f.paiId === id) f.paiId = pai;
       db.prateleiras = db.prateleiras.filter((p) => p.id !== id);
       gravar();
     },

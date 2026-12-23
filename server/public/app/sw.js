@@ -1,5 +1,5 @@
 // Deixa o app abrir sem internet e recebe arquivos compartilhados por outros apps.
-const V = 'gibiteca-3ed7a14699';
+const V = 'gibiteca-1fd18fdbae';
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(['./', 'app.js', 'app.css', 'config.js', 'fontes.css', 'pdf.worker.js', 'unrar.wasm'])).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('gibiteca-') && k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {

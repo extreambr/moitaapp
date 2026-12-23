@@ -11,7 +11,7 @@ const chave = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').
 const noApp = Boolean(window.AppAndroid);
 
 let livros = [], prateleiras = [], catalogo = { prateleiras: [] }, erroRede = '';
-let conf = { interna: true, externa: true, servidor: '', balao: true, direitaEsquerda: false };
+let conf = { interna: true, externa: true, servidor: '', balao: true, quadro: true, direitaEsquerda: false };
 const capas = new Map(); // id -> objectURL
 
 /* ---------- utilidades ---------- */
@@ -55,27 +55,38 @@ async function sincronizar() {
 }
 
 /* ---------- estante ---------- */
-function montarPrateleiras() {
-  const q = chave($('busca').value), acha = (o) => !q || chave(o.titulo).includes(q);
-  const saida = [], mapa = new Map(), usados = new Set();
-  const por = (nome, itens) => { // nas duas bibliotecas, prateleiras de mesmo nome viram uma só
-    itens = itens.filter(acha); if (!itens.length) return;
-    const k = chave(nome); if (mapa.has(k)) mapa.get(k).itens.push(...itens); else { const p = { nome, itens }; mapa.set(k, p); saida.push(p); }
-  };
+// Árvore de pastas: { nome, chave, descricao, itens, filhas }. Nas duas bibliotecas, pastas de mesmo nome viram uma só.
+function montarArvore() {
+  const raiz = { itens: [], filhas: [] }, usados = new Set();
+  const no = (pai, nome) => { const k = chave(nome); let n = pai.filhas.find((f) => f.chave === k); if (!n) pai.filhas.push(n = { nome, chave: k, descricao: '', itens: [], filhas: [] }); return n; };
+  const porTitulo = (l) => l.sort((a, b) => porNome.compare(a.titulo, b.titulo));
   if (conf.interna) for (const p of prateleiras) {
-    const l = livros.filter((x) => x.prateleiraId === p.id).sort((a, b) => porNome.compare(a.titulo, b.titulo));
-    l.forEach((x) => usados.add(x.id)); por(p.nome, l);
+    const l = porTitulo(livros.filter((x) => x.prateleiraId === p.id));
+    l.forEach((x) => usados.add(x.id)); if (l.length) no(raiz, p.nome).itens.push(...l);
   }
-  const externas = [];
+  const doSite = [];
   if (conf.externa) for (const p of catalogo.prateleiras) {
     const it = [];
     for (const x of p.itens) { const b = baixado(x); if (b && conf.interna && usados.has(b.id)) continue; if (b) usados.add(b.id); it.push(b || x); }
-    externas.push([p.nome, it]);
+    doSite.push([p, it]);
   }
-  if (conf.interna) por('Sem prateleira', livros.filter((l) => !usados.has(l.id)).sort((a, b) => porNome.compare(a.titulo, b.titulo)));
-  externas.forEach(([n, i]) => por(n, i));
-  return saida;
+  const soltos = conf.interna ? porTitulo(livros.filter((l) => !usados.has(l.id))) : [];
+  if (soltos.length) no(raiz, 'Sem prateleira').itens.push(...soltos);
+  for (const [p, it] of doSite) { let n = raiz; for (const nome of p.caminho || [p.nome]) n = no(n, nome); n.itens.push(...it); n.descricao ||= p.descricao || ''; }
+  const podar = (n) => { n.filhas = n.filhas.filter(podar); return n.itens.length || n.filhas.length; };
+  podar(raiz); return raiz;
 }
+const todosDe = (n) => [...(n.itens || []), ...n.filhas.flatMap(todosDe)];
+let caminho = []; // pasta aberta: lista de chaves, da de fora para a de dentro
+const abrirPasta = (c) => { for (let i = caminho.length; i < c.length; i++) marcarVolta(); caminho = c; // um "voltar" por nível
+  desenhar(); scrollTo(0, 0); };
+function cartaoPasta(n, c) {
+  const l = todosDe(n), o = l.find((x) => urlCapa(x)) || l[0];
+  return el('div', { className: 'gibi pasta' }, el('button', { ariaLabel: `Abrir a pasta ${n.nome}`, onclick: () => abrirPasta(c) }, capaDe(o), el('b', { textContent: n.nome })),
+    el('span', { className: 'tabua', style: 'display:block;margin:0 -7px' }), el('div', { className: 'rotulo' }, el('span', { textContent: `Pasta com ${l.length} ${l.length === 1 ? 'quadrinho' : 'quadrinhos'}` })));
+}
+const textoDescricao = (t) => (t ? el('p', { className: 'descricao', textContent: t }) : null);
+
 function desenhar() {
   $('fInterna').setAttribute('aria-pressed', conf.interna); $('fExterna').setAttribute('aria-pressed', conf.externa);
   $('organizar').hidden = !conf.interna;
@@ -85,16 +96,43 @@ function desenhar() {
     if (erroRede === 'sem-endereco') av.replaceChildren('A biblioteca externa ainda não tem endereço. ', b('Informar endereço', abrirAjustes));
     else av.replaceChildren(erroRede === 'antigo' ? 'Sem conexão com o site: mostrando a última versão salva. ' : 'Não consegui falar com o site da biblioteca externa. ', b('Tentar de novo', atualizar));
   }
-  const alvo = $('estante'), ps = montarPrateleiras(), filhos = [], busca = $('busca').value.trim();
-  const ultimo = livros.filter((l) => l.lidoEm && l.pagina < l.total - 1).sort((a, b) => b.lidoEm - a.lidoEm)[0];
-  if (ultimo && conf.interna && !busca) filhos.push(el('button', { id: 'continuar', onclick: () => ler(ultimo) }, capaDe(ultimo),
-    el('div', {}, el('h2', { textContent: ultimo.titulo }), el('p', { textContent: `Continuar da página ${ultimo.pagina + 1} de ${ultimo.total}` }), trilho(ultimo))));
-  for (const p of ps) filhos.push(el('section', {}, el('h2', { textContent: p.nome }, el('small', { textContent: p.itens.length })),
-    el('div', { className: 'fila' }, ...p.itens.map(gibi))));
-  if (!ps.length) filhos.push(el('div', { className: 'vazio' },
-    el('h2', { textContent: busca ? 'Nada com esse título' : conf.interna ? 'Sua estante está vazia' : 'Nada por aqui ainda' }),
+  const raiz = montarArvore(), busca = $('busca').value.trim(), filhos = [];
+  const trilha = []; let n = raiz;
+  for (const k of caminho) { n = n.filhas.find((f) => f.chave === k); if (!n) break; trilha.push(n); }
+  caminho = trilha.map((x) => x.chave);
+  if (busca) desenharBusca(raiz, chave(busca), filhos);
+  else if (trilha.length) desenharPasta(trilha, filhos);
+  else desenharInicio(raiz, filhos);
+  if (!filhos.length) filhos.push(el('div', { className: 'vazio' },
+    el('h2', { textContent: busca ? 'Nada com esse nome' : conf.interna ? 'Sua estante está vazia' : 'Nada por aqui ainda' }),
     el('p', { textContent: busca ? 'Confira a escrita ou ligue a outra biblioteca nos filtros acima.' : conf.interna ? 'Toque em "Abrir arquivo" e escolha um PDF, CBR ou CBZ do aparelho.' : 'Quando o administrador publicar quadrinhos no site, eles aparecem aqui.' })));
-  alvo.replaceChildren(...filhos);
+  $('estante').replaceChildren(...filhos);
+}
+function desenharInicio(raiz, filhos) {
+  const ultimo = livros.filter((l) => l.lidoEm && l.pagina < l.total - 1).sort((a, b) => b.lidoEm - a.lidoEm)[0];
+  if (ultimo && conf.interna) filhos.push(el('button', { id: 'continuar', onclick: () => ler(ultimo) }, capaDe(ultimo),
+    el('div', {}, el('h2', { textContent: ultimo.titulo }), el('p', { textContent: `Continuar da página ${ultimo.pagina + 1} de ${ultimo.total}` }), trilho(ultimo))));
+  for (const p of raiz.filhas) {
+    const total = todosDe(p).length, abre = p.filhas.length || p.descricao || total > 6;
+    filhos.push(el('section', {}, el('div', { className: 'cab' }, el('h2', { textContent: p.nome }, el('small', { textContent: total })), abre ? el('button', { textContent: 'Ver tudo', ariaLabel: `Ver tudo de ${p.nome}`, onclick: () => abrirPasta([p.chave]) }) : null),
+      el('div', { className: 'fila' }, ...p.filhas.map((f) => cartaoPasta(f, [p.chave, f.chave])), ...p.itens.map(gibi))));
+  }
+}
+function desenharPasta(trilha, filhos) {
+  const n = trilha.at(-1), subir = trilha.at(-2);
+  filhos.push(el('div', { className: 'cabPasta' },
+    el('button', { onclick: () => history.back(), innerHTML: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>' }, subir ? subir.nome : 'Estante'),
+    el('h2', { textContent: n.nome }), textoDescricao(n.descricao)));
+  if (n.filhas.length) filhos.push(el('div', { className: 'grade' }, ...n.filhas.map((f) => cartaoPasta(f, [...caminho, f.chave]))));
+  if (n.itens.length) filhos.push(el('div', { className: 'grade' }, ...n.itens.map(gibi)));
+}
+function desenharBusca(raiz, q, filhos) { // acha pelo título e também pelo nome da pasta
+  const ver = (n, nomes, dentro) => {
+    const bate = dentro || (nomes.length && chave(nomes.at(-1)).includes(q)), it = (n.itens || []).filter((o) => bate || chave(o.titulo).includes(q));
+    if (it.length) filhos.push(el('section', {}, el('div', { className: 'cab' }, el('h2', { textContent: nomes.join(' / ') }, el('small', { textContent: it.length }))), el('div', { className: 'grade' }, ...it.map(gibi))));
+    n.filhas.forEach((f) => ver(f, [...nomes, f.nome], bate));
+  };
+  ver(raiz, [], false);
 }
 const trilho = (l) => el('span', { className: 'trilho' }, el('i', { style: `width:${Math.round(((l.pagina + 1) / l.total) * 100)}%` }));
 function gibi(o) {
@@ -126,7 +164,7 @@ function fichaExterna(x) {
     lado.classList.add('troca-capa'); lado.append(el('span', { textContent: 'Arraste a capa aqui ou toque para escolher' }), i);
   });
   abrirFolha(el('div', { className: 'ficha' }, lado, el('div', {}, el('h2', { textContent: x.titulo }), el('p', { className: 'nota', textContent: [x.arquivo?.split('.').pop().toUpperCase(), tam(x.tamanho)].filter(Boolean).join(', ') }))),
-    x.descricao ? el('p', { className: 'descricao', textContent: x.descricao }) : null,
+    textoDescricao(x.descricao),
     el('ol', { className: 'passos' }, el('li', { textContent: 'Baixe o arquivo no Telegram.' }), el('li', { textContent: noApp ? 'Toque nele e escolha Gibiteca, ou use Compartilhar.' : 'Volte aqui e toque em "Já baixei", ou arraste o arquivo para esta janela.' }), el('li', { textContent: 'Ele entra na sua estante com esta capa e este título.' })),
     el('div', { className: 'pe' }, a, bt('Já baixei', 'contorno', () => { ligando = x; $('arquivo').click(); })));
 }
@@ -134,19 +172,19 @@ let ligando = null;
 
 function fichaInterna(l) {
   const nome = el('input', { type: 'text', value: l.titulo, maxLength: 200 });
+  const desc = el('textarea', { value: l.descricao || '', rows: 4, maxLength: 4000 });
   const sel = el('select', {}, el('option', { value: '', textContent: 'Sem prateleira' }), ...prateleiras.map((p) => el('option', { value: p.id, textContent: p.nome })), el('option', { value: '+', textContent: 'Nova prateleira…' }));
   sel.value = l.prateleiraId || '';
   const nova = el('input', { type: 'text', placeholder: 'Nome da nova prateleira', ariaLabel: 'Nome da nova prateleira', hidden: true, maxLength: 80 });
   sel.onchange = () => { nova.hidden = sel.value !== '+'; if (!nova.hidden) nova.focus(); };
-  abrirFolha(el('h2', { textContent: 'Editar quadrinho' }), el('label', {}, 'Título', nome), el('label', {}, 'Prateleira', sel, nova),
+  abrirFolha(el('h2', { textContent: 'Editar quadrinho' }), el('label', {}, 'Título', nome), el('label', {}, 'Descrição', desc), el('label', {}, 'Prateleira', sel, nova),
     el('p', { className: 'nota', textContent: `${l.total} páginas, ${tam(l.tamanho)}` }),
-    l.descricao ? el('p', { className: 'descricao', textContent: l.descricao }) : null,
     el('div', { className: 'pe' }, bt('Remover', 'contorno perigo', () => confirmar(`Remover "${l.titulo}" do aparelho?`, 'A cópia guardada no app será apagada.', 'Remover', async () => {
       await B.apagarLivro(l.id); livros = livros.filter((x) => x !== l); URL.revokeObjectURL(capas.get(l.id)); capas.delete(l.id); desenhar();
     })), bt('Salvar', 'cheio', async () => {
       let p = sel.value;
       if (p === '+') { p = nova.value.trim() ? (await criarPrateleira(nova.value.trim())).id : l.prateleiraId; }
-      l.titulo = nome.value.trim() || l.titulo; l.prateleiraId = p || null;
+      l.titulo = nome.value.trim() || l.titulo; l.descricao = desc.value.trim(); l.prateleiraId = p || null;
       await B.gravar('livros', l); folha.close(); desenhar();
     })));
 }
@@ -176,7 +214,7 @@ function organizar() {
 const chaveLiga = (t, k, f) => { const i = el('input', { type: 'checkbox', checked: conf[k] }); i.onchange = () => tentar(async () => { conf[k] = i.checked; await salvarConf(); f?.(); }); return el('label', { className: 'troca' }, i, t); };
 function abrirAjustes() {
   const end = el('input', { type: 'url', value: conf.servidor, placeholder: window.GIBITECA?.servidor || (noApp ? 'https://seu-site.com.br' : servidor()), autocapitalize: 'off', spellcheck: false });
-  abrirFolha(el('h2', { textContent: 'Ajustes' }), chaveLiga('Ampliar o balão com um toque', 'balao'), chaveLiga('Ler da direita para a esquerda (mangá)', 'direitaEsquerda'),
+  abrirFolha(el('h2', { textContent: 'Ajustes' }), chaveLiga('Ampliar o balão com um toque', 'balao'), chaveLiga('Ampliar o quadro com um toque', 'quadro'), chaveLiga('Ler da direita para a esquerda (mangá)', 'direitaEsquerda'),
     window.GIBITECA?.demo ? null : el('label', {}, 'Endereço da biblioteca externa', end),
     el('div', { className: 'pe' }, bt('Fechar', 'cheio', async () => {
       let v = end.value.trim().replace(/\/(admin|app)?\/*$/, ''); if (v && !/^https?:\/\//i.test(v)) v = `https://${v}`;
@@ -264,9 +302,9 @@ async function ler(l) {
     lendo = l; l.total = livro.total; $('nomeLivro').textContent = l.titulo;
     const r = $('regua'); r.max = l.total; r.disabled = l.total < 2; r.style.direction = conf.direitaEsquerda ? 'rtl' : '';
     $('leitor').hidden = false; $('leitor').classList.add('imersivo'); document.body.style.overflow = 'hidden'; marcarVolta();
-    leitura.ligado = conf.balao; leitura.abrir(livro, l.pagina, conf.direitaEsquerda);
+    leitura.ligado = conf.balao; leitura.quadros = conf.quadro; leitura.abrir(livro, l.pagina, conf.direitaEsquerda);
     window.AppAndroid?.tela(true); navigator.wakeLock?.request('screen').then((t) => { trava = t; }).catch(() => {});
-    if (!(await B.lerConfig('dica'))) { toast('Toque em um balão para ampliar. Toque no meio da página para ver os controles.'); B.gravarConfig('dica', true); }
+    if (!(await B.lerConfig('dica2'))) { toast('Toque em um balão ou em um quadro para ampliar. Toque no topo da tela para ver os controles.'); B.gravarConfig('dica2', true); }
   });
 }
 function fecharLeitor() {
@@ -277,9 +315,9 @@ $('regua').oninput = (e) => { $('contagem').textContent = `${e.target.value} / $
 $('regua').onchange = (e) => leitura.vai(e.target.value - 1);
 $('voltar').onclick = () => history.back();
 $('opcoesLivro').onclick = () => {
-  const refaz = () => { leitura.ligado = conf.balao; leitura.fecharBalao(); leitura.dir = conf.direitaEsquerda ? -1 : 1; leitura.pintar(); $('regua').style.direction = conf.direitaEsquerda ? 'rtl' : ''; };
-  abrirFolha(el('h2', { textContent: 'Leitura' }), chaveLiga('Ampliar o balão com um toque', 'balao', refaz), chaveLiga('Ler da direita para a esquerda (mangá)', 'direitaEsquerda', refaz),
-    el('p', { className: 'nota', textContent: 'Balão que não abre com um toque? Segure o dedo no lugar ou use a pinça para dar zoom.' }), el('div', { className: 'pe' }, bt('Fechar', 'cheio', () => folha.close())));
+  const refaz = () => { leitura.ligado = conf.balao; leitura.quadros = conf.quadro; leitura.fecharBalao(); if (leitura.quadro) leitura.sairQuadro(); leitura.dir = conf.direitaEsquerda ? -1 : 1; leitura.pintar(); $('regua').style.direction = conf.direitaEsquerda ? 'rtl' : ''; };
+  abrirFolha(el('h2', { textContent: 'Leitura' }), chaveLiga('Ampliar o balão com um toque', 'balao', refaz), chaveLiga('Ampliar o quadro com um toque', 'quadro', refaz), chaveLiga('Ler da direita para a esquerda (mangá)', 'direitaEsquerda', refaz),
+    el('p', { className: 'nota', textContent: 'Toque no topo da tela para ver estes controles. Balão ou quadro que não abre com um toque? Segure o dedo no lugar ou use a pinça para dar zoom.' }), el('div', { className: 'pe' }, bt('Fechar', 'cheio', () => folha.close())));
 };
 addEventListener('keydown', (e) => {
   if (!lendo || folha.open) return;
@@ -292,7 +330,8 @@ function marcarVolta() { voltas++; history.pushState({ v: voltas }, ''); }
 addEventListener('popstate', () => {
   voltas = Math.max(0, voltas - 1);
   if (folha.open) { folha.dataset.volta = 1; folha.close(); return; }
-  if (lendo) { if (leitura.balao) { leitura.fecharBalao(); marcarVolta(); return; } fecharLeitor(); }
+  if (lendo) { if (leitura.balao || leitura.quadro) { if (leitura.balao) leitura.fecharBalao(); else leitura.sairQuadro(); marcarVolta(); return; } fecharLeitor(); return; }
+  if (caminho.length) { caminho = caminho.slice(0, -1); desenhar(); }
 });
 folha.addEventListener('close', () => { fichaAtual = null; if (folha.dataset.volta) delete folha.dataset.volta; else if (voltas) { ignorar(); } });
 function ignorar() { const f = (e) => { e.stopImmediatePropagation(); voltas = Math.max(0, voltas - 1); removeEventListener('popstate', f, true); }; addEventListener('popstate', f, true); history.back(); }
@@ -303,6 +342,7 @@ $('fInterna').onclick = filtro('interna', 'externa'); $('fExterna').onclick = fi
 $('busca').oninput = desenhar; $('organizar').onclick = organizar; $('ajustes').onclick = abrirAjustes;
 $('abrirBusca').onclick = (e) => { const f = $('faixaBusca'); f.hidden = !f.hidden; e.currentTarget.setAttribute('aria-expanded', !f.hidden); if (f.hidden) { $('busca').value = ''; desenhar(); } else $('busca').focus(); };
 async function atualizar() { await sincronizar(); desenhar(); }
+setInterval(() => { if (document.visibilityState === 'visible' && conf.externa && !lendo && !folha.open && !importando) { const v = catalogo.atualizadoEm; sincronizar().then(() => { if (v !== catalogo.atualizadoEm && !lendo && !folha.open) desenhar(); }); } }, 30000); // mudanças do admin chegam sozinhas
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !lendo && !folha.open) atualizar(); });
 
 // arquivos entregues pelo Android ("Abrir com" / "Compartilhar")

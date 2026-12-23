@@ -28,7 +28,10 @@ nav li button small{font-size:14px;color:var(--meio)}
 nav li button[aria-current]{background:var(--tinta);color:var(--papel);font-weight:600}nav li button[aria-current] small{color:inherit}
 nav li.apagada span{opacity:.55;text-decoration:line-through}
 nav li.alvo button{outline:3px solid #009fe3;outline-offset:-3px}
-#menu li button{cursor:grab}
+#menu li{display:flex;padding-left:calc(var(--nivel,0)*16px + 26px);position:relative}#menu li button{cursor:grab}
+#menu .seta{position:absolute;left:calc(var(--nivel,0)*16px);width:28px;padding:0;justify-content:center;cursor:pointer;color:var(--meio)}
+.subir{padding:0;margin-top:14px;min-height:36px;color:var(--meio)}.addDesc{padding:0;color:var(--meio);text-decoration:underline;text-underline-offset:4px}.descPasta{white-space:pre-line;max-width:46rem;margin:8px 0;overflow-wrap:anywhere}
+.subs{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}.subs button{gap:12px}.subs small{font-size:14px;color:var(--meio)}
 #novaPrateleira{display:flex;gap:6px;padding:10px 0 0 10px}#novaPrateleira button{padding:0 12px;flex:none}
 main{padding:18px 24px 140px;min-height:100dvh}
 .barra{display:flex;gap:12px}.barra input{flex:1}.barra button{flex:none}
@@ -70,8 +73,9 @@ dialog label:not(.marca,.botao){display:block;font-weight:600;margin-bottom:12px
 dialog label :is(input,textarea,select){margin-top:4px}
 .duas{display:grid;grid-template-columns:170px 1fr;gap:20px}
 .ladoCapa .botao{width:100%;margin-top:10px;position:relative}.ladoCapa input{position:absolute;inset:0;opacity:0;cursor:pointer}
+#dNoApp{margin:0 0 6px;font-weight:600}.item .s.sim{color:light-dark(#0a6b3b,#7ddba6)}
 #dMeta{color:var(--meio);font-size:14px;margin:4px 0;overflow-wrap:anywhere}
 .acoes{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}.acoes span{flex:1}
 #toast{position:fixed;left:50%;bottom:24px;translate:-50% 0;background:#111216;color:#fff;padding:12px 18px;border-radius:6px;max-width:calc(100vw - 32px)}#toast:empty{display:none}
-@media(max-width:820px){#corpo{display:block}nav{position:static;height:auto;border:0;padding:10px 16px 0}nav h2{display:none}nav ul{display:flex;gap:8px;overflow-x:auto;padding-bottom:8px}nav li{flex:none}nav li button{border:1px solid var(--meio);max-width:220px}#novaPrateleira{padding:0}main{padding:12px 16px 200px}}
+@media(max-width:820px){#corpo{display:block}nav{position:static;height:auto;border:0;padding:10px 16px 0}nav h2{display:none}nav ul{display:flex;gap:8px;overflow-x:auto;padding-bottom:8px}nav li{flex:none}nav li button{border:1px solid var(--meio);max-width:220px}#menu li{padding:0}#menu .seta{display:none}#novaPrateleira{padding:0}main{padding:12px 16px 200px}}
 @media(max-width:600px){.duas{grid-template-columns:1fr}.ladoCapa{display:flex;gap:14px;align-items:end}.ladoCapa .capa{width:96px;flex:none}.acoes span{display:none}.acoes button{flex:1 1 45%}.itens{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 12px}.cab:not(:has(button:nth-of-type(2))) h2{flex:1}.cab:has(button:nth-of-type(2)) h2{flex:1 0 100%}#lote{padding:10px 12px;gap:6px}#lote button{font-size:15px;padding:0 9px}#loteTodos{margin:0}}

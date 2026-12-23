@@ -25,15 +25,15 @@
     <button id="sair">Sair</button>
   </header>
   <div id="corpo">
-    <nav aria-label="Prateleiras">
+    <nav aria-label="Pastas">
       <ul id="menuFixo"></ul>
-      <h2>Prateleiras</h2>
+      <h2>Pastas</h2>
       <ul id="menu"></ul>
-      <form id="novaPrateleira"><input id="nomeNova" maxlength="80" placeholder="Nova prateleira" aria-label="Nome da nova prateleira"><button>Criar</button></form>
+      <form id="novaPrateleira"><input id="nomeNova" maxlength="80" placeholder="Pasta/Subpasta" aria-label="Nome da nova pasta"><button>Criar</button></form>
     </nav>
     <main>
       <div class="barra">
-        <input type="search" id="busca" placeholder="Procurar quadrinho ou prateleira" aria-label="Procurar quadrinho ou prateleira">
+        <input type="search" id="busca" placeholder="Procurar quadrinho ou pasta" aria-label="Procurar quadrinho ou pasta">
         <button id="btAdicionar" class="cheio">Adicionar links</button>
       </div>
       <div id="titulo"></div>
@@ -43,7 +43,7 @@
   <div id="soltar" hidden>Solte em cima de uma capa para trocar só ela, ou em qualquer lugar para casar cada arquivo pelo nome</div>
   <div id="lote" role="toolbar" aria-label="Ações para os selecionados" hidden>
     <strong id="quantos"></strong>
-    <select id="loteMover" aria-label="Mover para a prateleira"></select>
+    <select id="loteMover" aria-label="Mover para a pasta"></select>
     <button data-acao="mostrar">Mostrar no app</button>
     <button data-acao="esconder">Esconder</button>
     <button data-acao="reler">Ler de novo</button>
@@ -56,11 +56,20 @@
 <dialog id="dlgAdicionar"><form id="importar">
   <h2>Adicionar links</h2>
   <label>Links do Telegram, um por linha<textarea id="links" rows="5" placeholder="https://t.me/canal/123" required></textarea></label>
-  <label>Prateleira<select id="destino"></select></label>
-  <input id="destinoNova" maxlength="80" placeholder="Nome da nova prateleira" aria-label="Nome da nova prateleira" hidden>
+  <label>Pasta<select id="destino"></select></label>
+  <input id="destinoNova" maxlength="80" placeholder="Histórias Brasileiras/Curupira" aria-label="Nome da nova pasta" hidden>
   <label class="marca"><input type="checkbox" id="publicar" checked> Mostrar no app assim que ler</label>
   <div id="resultado" role="status"></div>
   <div class="acoes"><span></span><button type="button" class="fecha">Fechar</button><button class="cheio">Adicionar</button></div>
+</form></dialog>
+
+<dialog id="dlgPasta"><form id="formPasta">
+  <h2>Editar pasta</h2>
+  <label>Nome<input id="fNome" maxlength="80" required></label>
+  <label>Dentro de<select id="fPai"></select></label>
+  <label>Descrição (aparece no app se estiver preenchida)<textarea id="fDescricao" rows="5" maxlength="4000"></textarea></label>
+  <p class="erro" id="fErro" role="alert"></p>
+  <div class="acoes"><span></span><button type="button" class="fecha">Cancelar</button><button class="cheio">Salvar</button></div>
 </form></dialog>
 
 <dialog id="dlgTelegram"><h2>Telegram</h2><div id="tg"></div></dialog>
@@ -75,10 +84,11 @@
     </div>
     <div>
       <label>Título<input id="dTitulo" maxlength="200" required></label>
-      <label>Descrição<textarea id="dDescricao" rows="5" maxlength="4000"></textarea></label>
+      <label>Descrição (aparece no app se estiver preenchida)<textarea id="dDescricao" rows="5" maxlength="4000"></textarea></label>
       <label>Link<input id="dLink" required></label>
-      <label>Prateleira<select id="dPrateleira"></select></label>
+      <label>Pasta<select id="dPrateleira"></select></label>
       <label class="marca"><input type="checkbox" id="dPublicado"> Mostrar no app</label>
+      <p id="dNoApp"></p>
       <p id="dMeta"></p>
     </div>
   </div>
