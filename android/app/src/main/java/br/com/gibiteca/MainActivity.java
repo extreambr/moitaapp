@@ -8,10 +8,12 @@ import android.content.SharedPreferences;
 import android.content.UriPermission;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
+import android.util.Base64;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
@@ -312,6 +314,12 @@ public class MainActivity extends Activity {
     private void limparRecebidos() { File[] fs = pasta().listFiles(); if (fs != null) for (File f : fs) f.delete(); }
     private void avisar(String t) { Toast.makeText(this, t, Toast.LENGTH_SHORT).show(); }
 
+    private volatile boolean enviando;
+    private File arquivoDoEnvio() { return new File(getCacheDir(), "envio"); }
+    private void chamar(String js) { runOnUiThread(() -> web.evaluateJavascript(js, null)); }
+    private void avisoDoEnvio(String t) { chamar("window.envioAviso&&envioAviso(" + JSONObject.quote(t) + ")"); }
+    private void fimDoEnvio(boolean ok, String t) { chamar("window.envioFim&&envioFim(" + ok + "," + JSONObject.quote(t) + ")"); }
+
     /* ---------- o que o app web chama ---------- */
     private class Ponte {
         @JavascriptInterface
@@ -355,6 +363,67 @@ public class MainActivity extends Activity {
             final List<Uri> us = new ArrayList<>();
             us.add(DocumentsContract.buildDocumentUriUsingTree(Uri.parse(a), id));
             runOnUiThread(() -> copiar(us));
+        }
+
+        /* ----- enviar para um iPad com o Gibimania aberto, na mesma rede ----- */
+        @JavascriptInterface
+        public void procurarAparelhos() {
+            new Thread(() -> {
+                JSONArray l = new JSONArray();
+                try {
+                    for (Vizinho.Aparelho a : Vizinho.procurar(Vizinho.PORTA, 2000))
+                        l.put(new JSONObject().put("id", a.id).put("nome", a.nome).put("ip", a.ip).put("porta", a.porta));
+                } catch (IOException | org.json.JSONException e) { /* lista vazia */ }
+                chamar("window.aparelhosAchados&&aparelhosAchados(" + l + ")");
+            }).start();
+        }
+
+        // o app entrega o quadrinho em pedaços (base64), porque ele está guardado dentro da página
+        @JavascriptInterface
+        public boolean comecarArquivo() { arquivoDoEnvio().delete(); return true; }
+
+        @JavascriptInterface
+        public boolean pedacoDoArquivo(String b64) {
+            try (OutputStream o = new FileOutputStream(arquivoDoEnvio(), true)) { o.write(Base64.decode(b64, Base64.DEFAULT)); return true; }
+            catch (IOException | IllegalArgumentException e) { return false; }
+        }
+
+        @JavascriptInterface
+        public void enviarArquivo(String id, String ip, int porta, String nome) {
+            if (enviando) { fimDoEnvio(false, "Já há um envio em andamento"); return; }
+            enviando = true;
+            runOnUiThread(() -> getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON));
+            new Thread(() -> {
+                SharedPreferences v = getSharedPreferences("vinculos", MODE_PRIVATE);
+                try {
+                    for (int vez = 0; ; vez++) {
+                        String chave = v.getString(id, null);
+                        if (chave == null) {
+                            avisoDoEnvio("Toque em \"Aceitar\" no iPad…");
+                            chave = Vizinho.parear(ip, porta, Build.MANUFACTURER + " " + Build.MODEL);
+                            v.edit().putString(id, chave).apply();
+                        }
+                        final int[] ultimo = {-1};
+                        try {
+                            Vizinho.enviar(ip, porta, chave, arquivoDoEnvio(), nome, (feito, total) -> {
+                                int pc = (int) (feito * 100 / Math.max(total, 1));
+                                if (pc != ultimo[0]) { ultimo[0] = pc; avisoDoEnvio("Enviando… " + pc + "%"); }
+                            });
+                            fimDoEnvio(true, "Enviado para o iPad");
+                            break;
+                        } catch (Vizinho.Recusa r) {
+                            if (r.codigo != 403 || vez > 0) throw r;
+                            v.edit().remove(id).apply(); // vínculo desfeito no iPad: pede de novo
+                        }
+                    }
+                } catch (Vizinho.Recusa r) {
+                    fimDoEnvio(false, r.codigo == 403 ? "O iPad recusou" : r.codigo == 408 ? "Ninguém tocou em Aceitar no iPad" : "O iPad não recebeu: " + r.getMessage());
+                } catch (IOException e) { fimDoEnvio(false, "A conexão caiu. Deixe o Gibimania aberto no iPad e tente de novo."); }
+                finally {
+                    arquivoDoEnvio().delete(); enviando = false;
+                    runOnUiThread(() -> getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON));
+                }
+            }).start();
         }
 
         @JavascriptInterface

@@ -204,6 +204,7 @@ function fichaInterna(l) {
   sel.onchange = () => { nova.hidden = sel.value !== '+'; if (!nova.hidden) nova.focus(); };
   abrirFolha(el('h2', { textContent: 'Editar quadrinho' }), el('label', {}, 'Título', nome), el('label', {}, 'Descrição', desc), el('label', {}, 'Prateleira', sel, nova),
     el('p', { className: 'nota', textContent: `${l.total} páginas, ${tam(l.tamanho)}` }),
+    window.AppAndroid?.procurarAparelhos ? el('div', { className: 'pe' }, bt('Enviar para o iPad', 'contorno', () => telaEnviar(l))) : null,
     el('div', { className: 'pe' }, bt('Excluir', 'contorno perigo', () => telaExcluir(l)), bt('Salvar', 'cheio', async () => {
       let p = sel.value;
       if (p === '+') { p = nova.value.trim() ? (await criarPrateleira(nova.value.trim())).id : l.prateleiraId; }
@@ -211,6 +212,36 @@ function fichaInterna(l) {
       await B.gravar('livros', l); folha.close(); desenhar();
     })));
 }
+/* ---------- enviar para um iPad por perto ---------- */
+let envio = null; // { livro, estado: elemento do texto, ocupado }
+function telaEnviar(l) {
+  const estado = el('p', { className: 'aviso', textContent: 'Procurando o iPad…' }), lista = el('div', {});
+  envio = { l, estado, lista, ocupado: false };
+  abrirFolha(el('h2', { textContent: 'Enviar para o iPad' }), el('p', { className: 'nota', textContent: 'No iPad, deixe o Gibimania aberto. Os dois precisam estar no mesmo Wi-Fi.' }), estado, lista,
+    el('div', { className: 'pe' }, bt('Procurar de novo', 'contorno', () => telaEnviar(l)), bt('Fechar', 'cheio', () => folha.close())));
+  window.AppAndroid.procurarAparelhos();
+}
+window.aparelhosAchados = (achados) => {
+  if (!envio || envio.ocupado || !envio.lista.isConnected) return;
+  envio.estado.textContent = achados.length ? 'Toque no aparelho para enviar.' : 'Nenhum iPad encontrado.';
+  envio.lista.replaceChildren(...achados.map((a) => el('div', { className: 'pe' }, bt(a.nome, 'cheio', () => enviarPara(a)))));
+};
+const emBase64 = (b) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(r.error); r.readAsDataURL(b); });
+async function enviarPara(a) {
+  const e = envio; if (!e || e.ocupado) return;
+  e.ocupado = true; e.lista.replaceChildren(); e.estado.textContent = 'Preparando o arquivo…';
+  try {
+    const arq = await B.lerArquivo(e.l.id);
+    window.AppAndroid.comecarArquivo();
+    for (let i = 0; i < arq.size; i += 524288) {
+      if (!window.AppAndroid.pedacoDoArquivo(await emBase64(arq.slice(i, i + 524288)))) throw new Error('Falta espaço para preparar o envio');
+    }
+    window.AppAndroid.enviarArquivo(a.id, a.ip, a.porta, e.l.arquivo);
+  } catch (x) { e.ocupado = false; throw x; }
+}
+window.envioAviso = (t) => { if (envio?.estado.isConnected) envio.estado.textContent = t; else toast(t, true); };
+window.envioFim = (ok, t) => { if (envio) { envio.ocupado = false; if (envio.estado.isConnected) envio.estado.textContent = t; } toast(t); };
+
 /* ---------- excluir da estante e, se a pessoa quiser, também o arquivo baixado ---------- */
 let excluindo = null; // quadrinho na tela de exclusão
 const arquivosDe = (l) => (naPasta || []).filter((f) => f.size === l.tamanho && casar(f, [{ id: 1, arquivo: l.arquivo, tamanho: l.tamanho }]));
