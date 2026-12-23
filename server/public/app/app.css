@@ -10,7 +10,7 @@ button,.botao{font:600 16px/1.1 Barlow,sans-serif;color:inherit;background:none;
 input[type=search],input[type=text],input[type=url],select{font:16px Barlow,sans-serif;width:100%;height:46px;padding:0 12px;border:2px solid var(--tinta);background:var(--papel);color:var(--tinta);border-radius:4px}
 
 header{background:#12324f;color:#fff;display:flex;align-items:center;padding:calc(12px + var(--cima)) 6px 10px 16px}
-header h1{margin-right:auto;line-height:0}header h1 img{height:84px;width:auto;max-width:100%}
+header{position:relative;justify-content:flex-end;min-height:calc(106px + var(--cima))}header h1{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);line-height:0;pointer-events:none}header h1 img{height:84px;width:auto}
 #faixaBusca{background:#12324f;padding:0 16px 14px}#faixaBusca input{background:#fff;color:#111216;border-color:#fff;color-scheme:light}
 #filtros{display:flex;gap:8px;padding:14px 16px 4px;align-items:center}
 #filtros [aria-pressed]{border:2px solid var(--tinta);border-radius:4px;padding:0 12px}
@@ -106,5 +106,5 @@ dialog label:not(.troca){display:block;font-weight:600;margin:14px 0 0}dialog la
 .imersivo .topo{transform:translateY(-101%);visibility:hidden}.imersivo .base{transform:translateY(101%);visibility:hidden}
 .topo,.base{transition:transform .2s,visibility .2s}
 #toast{position:fixed;left:16px;right:16px;bottom:calc(86px + var(--baixo));margin:auto;width:fit-content;max-width:calc(100% - 32px);background:#111216;color:#fff;padding:12px 16px;border-radius:4px;z-index:9;border:1px solid #fff3}#toast:empty{display:none}
-@media(min-width:700px){.gibi{width:150px}.grade{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}header h1 img{height:104px}}
+@media(min-width:700px){.gibi{width:150px}.grade{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}header h1 img{height:104px}header{min-height:calc(126px + var(--cima))}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
