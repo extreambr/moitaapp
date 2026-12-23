@@ -34,9 +34,9 @@ jobs:
             echo "::warning::Sem KEYSTORE_BASE64: a assinatura muda a cada APK e a atualização vai exigir desinstalar o app (apaga a biblioteca do aparelho)."
           fi
           cd android && gradle --no-daemon assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/Gibiteca.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/Gibimania.apk"
       - name: Publicar
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          gh release view apk-latest >/dev/null 2>&1 || gh release create apk-latest --title "Gibiteca (última versão)" --notes "Instale o Gibiteca.apk no Android."
-          gh release upload apk-latest Gibiteca.apk --clobber
+          gh release view apk-latest >/dev/null 2>&1 || gh release create apk-latest --title "Gibimania (última versão)" --notes "Instale o Gibimania.apk no Android."
+          gh release upload apk-latest Gibimania.apk --clobber

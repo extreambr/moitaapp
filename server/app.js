@@ -36,7 +36,7 @@ export function criarApp({ dados, senha, segredo, telegram, adminExterno = true,
     const diretoSeguro = q.socket.encrypted; // porta própria: só existe quando o acesso de fora está ligado
     if (diretoSeguro ? adminExterno : daCasa(q)) return n();
     if (adminExterno && portaSegura && q.method === 'GET' && q.baseUrl === '/admin') return r.redirect(`https://${q.hostname}:${portaSegura}/admin/`);
-    r.status(403).type('text').send('O admin só abre dentro da VPS. Para liberar, use o Painel Gibiteca (opção 6).');
+    r.status(403).type('text').send('O admin só abre dentro da VPS. Para liberar, use o Painel Gibimania (opção 6).');
   });
   app.use(['/api/catalogo', '/capas'], (_q, r, n) => { r.set('Access-Control-Allow-Origin', '*'); n(); });
   app.get('/api/catalogo', (_q, r) => { r.set('Cache-Control', 'no-cache'); r.json(store.catalogoPublico()); });

@@ -26,7 +26,7 @@ const adminExterno = e.ADMIN_EXTERNO !== 'nao', portaSegura = adminExterno ? Num
 const app = criarApp({ dados, senha: e.ADMIN_SENHA, segredo: fs.readFileSync(arqSegredo, 'utf8'), telegram, adminExterno, portaSegura });
 const porta = Number(e.PORT) || 3790;
 app.listen(porta, () => {
-  console.log(`Gibiteca no ar: http://localhost:${porta}/admin/  (app: /app/)`);
+  console.log(`Gibimania no ar: http://localhost:${porta}/admin/  (app: /app/)`);
   console.log(telegram.configurado ? 'Telegram: conta conectada, capas pela primeira página.' : 'Telegram: sem conta conectada, só dados públicos. Vincule pelo admin.');
 }).on('error', (err) => { console.error(err.code === 'EADDRINUSE' ? `A porta ${porta} já está em uso. Troque PORT no .env.` : err); process.exit(1); });
 if (portaSegura) {

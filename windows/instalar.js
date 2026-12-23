@@ -1,4 +1,4 @@
-// Instalador e painel da Gibiteca para Windows Server. Roda com o Node que vem junto.
+// Instalador e painel da Gibimania para Windows Server. Roda com o Node que vem junto.
 //   instalar.js            instala ou atualiza
 //   instalar.js painel     menu de manutenção
 import fs from 'node:fs';
@@ -75,7 +75,7 @@ const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
 const lerEnv = (casa) => { try { return parseEnv(fs.readFileSync(path.join(casa, '.env'), 'utf8')); } catch { return {}; } };
 function gravarEnv(casa, mudancas) {
   const arq = path.join(casa, '.env');
-  let t = fs.existsSync(arq) ? fs.readFileSync(arq, 'utf8') : '# Configuração da Gibiteca. Não compartilhe este arquivo.\n';
+  let t = fs.existsSync(arq) ? fs.readFileSync(arq, 'utf8') : '# Configuração da Gibimania. Não compartilhe este arquivo.\n';
   for (const [k, v] of Object.entries(mudancas)) {
     const aspas = ["'", '"', '`'].find((a) => !String(v).includes(a));
     const linha = `${k}=${aspas}${v}${aspas}`, re = new RegExp(`^${k}=.*$`, 'm');
@@ -142,14 +142,14 @@ function mostrarLog(casa, n = 25) {
 }
 async function reiniciar(casa) {
   diz('  Reiniciando...'); await desligar(casa); ligar();
-  if (await esperarNoAr(casa)) ok('Gibiteca no ar'); else { aviso('Não subiu. Últimas linhas do registro:'); mostrarLog(casa); }
+  if (await esperarNoAr(casa)) ok('Gibimania no ar'); else { aviso('Não subiu. Últimas linhas do registro:'); mostrarLog(casa); }
 }
 function criarTarefa(casa) {
   const xml = path.join(casa, 'tarefa.xml');
   fs.writeFileSync(xml, '\ufeff' + xmlTarefa(noDe(casa), path.join(casa, 'app', 'windows', 'servico.js'), casa), 'utf16le');
   const r = rodar('schtasks.exe', ['/create', '/tn', TAREFA, '/xml', xml, '/f']);
   fs.rmSync(xml, { force: true });
-  if (!r.ok) throw new Parar(`Não consegui criar a tarefa que inicia a Gibiteca com o Windows: ${r.saida}`);
+  if (!r.ok) throw new Parar(`Não consegui criar a tarefa que inicia a Gibimania com o Windows: ${r.saida}`);
 }
 function permissoes(casa) { // só administradores mexem; o serviço (Serviço Local) lê o programa e grava em dados
   const a = rodar('icacls.exe', [casa, '/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-19:(OI)(CI)RX', '/q']);
@@ -194,11 +194,13 @@ async function pedirPasta() {
 }
 function atalhos(casa, porta) {
   const bat = `@echo off\r\nchcp 65001 >nul\r\nset "GIB_BAT=%~f0"\r\nfltmc >nul 2>&1 || (powershell -NoProfile -Command "Start-Process -FilePath $env:GIB_BAT -Verb RunAs" & exit /b)\r\n"${noDe(casa)}" "${path.join(casa, 'painel.mjs')}" painel\r\n`;
-  fs.writeFileSync(path.join(casa, 'Painel Gibiteca.bat'), bat);
+  fs.writeFileSync(path.join(casa, 'Painel Gibimania.bat'), bat);
   try {
     fs.mkdirSync(areaPublica, { recursive: true });
-    fs.writeFileSync(path.join(areaPublica, 'Painel Gibiteca.bat'), bat);
-    fs.writeFileSync(path.join(areaPublica, 'Admin Gibiteca.url'), `[InternetShortcut]\r\nURL=http://localhost:${porta}/admin/\r\n`);
+    fs.writeFileSync(path.join(areaPublica, 'Painel Gibimania.bat'), bat);
+    for (const f of ['Painel Gibiteca.bat', 'Admin Gibiteca.url']) fs.rmSync(path.join(areaPublica, f), { force: true }); // atalhos do nome antigo
+    fs.rmSync(path.join(casa, 'Painel Gibiteca.bat'), { force: true });
+    fs.writeFileSync(path.join(areaPublica, 'Admin Gibimania.url'), `[InternetShortcut]\r\nURL=http://localhost:${porta}/admin/\r\n`);
   } catch (e) { aviso(`Não consegui criar os atalhos na área de trabalho (${e.message}). O painel está em ${casa}.`); }
 }
 
@@ -209,7 +211,7 @@ async function instalar() {
   conferirNode(nodeNovo);
   const reg = lerRegistro(), antes = reg && fs.existsSync(path.join(reg.casa, MARCA)) && fs.existsSync(path.join(reg.casa, '.env')) ? reg : null;
   let casa, cfg = {}, senhaGerada = null;
-  diz(`\n  GIBITECA ${VERSAO}\n  ----------------`);
+  diz(`\n  GIBIMANIA ${VERSAO}\n  ----------------`);
   if (antes) {
     casa = antes.casa;
     diz(`  Já existe uma instalação em ${casa} (versão ${antes.versao}).\n  Vou atualizar o programa e manter senha, Telegram, prateleiras e capas.\n`);
@@ -230,7 +232,7 @@ async function instalar() {
 
   diz();
   fs.mkdirSync(path.join(casa, 'dados'), { recursive: true });
-  fs.writeFileSync(path.join(casa, MARCA), 'Pasta criada pelo instalador da Gibiteca.\r\n');
+  fs.writeFileSync(path.join(casa, MARCA), 'Pasta criada pelo instalador da Gibimania.\r\n');
   permissoes(casa); // antes de gravar a senha
   const novo = path.join(casa, 'app.novo'), app = path.join(casa, 'app'), velho = path.join(casa, 'app.antigo');
   await apagar(velho); await apagar(noDe(casa) + '.antigo'); // sobras de antes, com o site ainda no ar
@@ -274,7 +276,7 @@ async function instalar() {
   fs.writeFileSync(registro, JSON.stringify({ casa, versao: VERSAO }));
   atalhos(casa, porta);
   for (const p of [velho, noVelho]) await apagar(p).catch(() => {});
-  ok(`Gibiteca ${VERSAO} no ar`);
+  ok(`Gibimania ${VERSAO} no ar`);
 
   resumo(casa, senhaGerada);
 }
@@ -292,15 +294,15 @@ function resumo(casa, senha) {
     diz(`  Se não abrir de fora, libere ${[p, e.ADMIN_EXTERNO === 'sim' && e.PORT_ADMIN].filter(Boolean).join(' e ')} (TCP) também no painel do\n  provedor da VPS e confira se o IP acima é o público.`);
   }
   diz('  Para vincular o Telegram, abra o admin e toque em "Vincular Telegram".');
-  diz('  Na área de trabalho: "Admin Gibiteca" e "Painel Gibiteca".');
+  diz('  Na área de trabalho: "Admin Gibimania" e "Painel Gibimania".');
 }
 /* ---------- painel ---------- */
 async function painel() {
-  const reg = lerRegistro(); if (!reg) throw new Parar('A Gibiteca não está instalada.');
+  const reg = lerRegistro(); if (!reg) throw new Parar('A Gibimania não está instalada.');
   const casa = reg.casa;
   for (;;) {
     const e = lerEnv(casa), porta = Number(e.PORT) || 3790, noAr = await nossa(porta);
-    diz(`\n  PAINEL GIBITECA ${reg.versao}\n  Situação: ${noAr ? 'no ar' : 'PARADA'} | porta ${porta}\n`);
+    diz(`\n  PAINEL GIBIMANIA ${reg.versao}\n  Situação: ${noAr ? 'no ar' : 'PARADA'} | porta ${porta}\n`);
     diz('  1  Ver endereços\n  2  Reiniciar\n  3  Parar\n  5  Trocar a senha do admin');
     diz(`  6  Admin de fora da VPS: ${e.ADMIN_EXTERNO === 'sim' ? 'liberado' : 'bloqueado'} (mudar)\n  7  Firewall do Windows: ${e.FIREWALL === 'sim' ? 'liberado' : 'fechado'} (mudar)\n  8  Ver registro de erros\n  9  Desinstalar\n  0  Sair`);
     const o = await perguntar('\nEscolha: ');
@@ -322,18 +324,18 @@ async function painel() {
 }
 async function desinstalar(casa) {
   if (!fs.existsSync(path.join(casa, MARCA))) throw new Parar('Não reconheci a pasta de instalação; nada foi apagado.');
-  if (!await simNao('Desinstalar a Gibiteca desta VPS?', false)) return false;
+  if (!await simNao('Desinstalar a Gibimania desta VPS?', false)) return false;
   const tudo = await perguntar('Digite APAGAR para apagar também prateleiras, capas e senha, ou Enter para guardar: ') === 'APAGAR';
   await desligar(casa);
   rodar('schtasks.exe', ['/delete', '/tn', TAREFA, '/f']); firewall('', false);
-  for (const f of ['Painel Gibiteca.bat', 'Admin Gibiteca.url']) fs.rmSync(path.join(areaPublica, f), { force: true });
+  for (const f of ['Painel Gibimania.bat', 'Admin Gibimania.url']) fs.rmSync(path.join(areaPublica, f), { force: true });
   fs.rmSync(registro, { force: true });
   for (const f of ['app', 'app.novo', 'app.antigo', 'painel.mjs']) await apagar(path.join(casa, f));
   if (tudo) for (const f of ['dados', 'copias', '.env', MARCA]) await apagar(path.join(casa, f));
   // este programa roda pelo node.exe instalado: a pasta dele sai alguns segundos depois de fechar
   const alvos = [path.join(casa, 'node')];
-  if (teste) { for (const a of alvos) await apagar(a); fs.rmSync(path.join(casa, 'Painel Gibiteca.bat'), { force: true }); }
-  else spawn('cmd.exe', ['/d', '/s', '/c', `"ping -n 6 127.0.0.1 >nul & rmdir /s /q "${alvos[0]}" & del /q "${path.join(casa, 'Painel Gibiteca.bat')}"${tudo ? ` & rmdir "${casa}"` : ''}"`],
+  if (teste) { for (const a of alvos) await apagar(a); fs.rmSync(path.join(casa, 'Painel Gibimania.bat'), { force: true }); }
+  else spawn('cmd.exe', ['/d', '/s', '/c', `"ping -n 6 127.0.0.1 >nul & rmdir /s /q "${alvos[0]}" & del /q "${path.join(casa, 'Painel Gibimania.bat')}"${tudo ? ` & rmdir "${casa}"` : ''}"`],
     { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true, cwd: os.tmpdir() }).unref();
   ok(tudo ? 'Tudo removido.' : `Programa removido. Seus dados continuam em ${casa}.`);
   if (!tudo) diz('  Para voltar, rode o INSTALAR e escolha a mesma pasta.');

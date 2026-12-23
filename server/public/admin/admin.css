@@ -13,10 +13,10 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--tinta);flex:none}
 :focus-visible{outline:3px solid #009fe3;outline-offset:2px}
 .erro{color:var(--perigo);margin:8px 0;font-weight:600}.erro:empty{display:none}
 #login{max-width:360px;margin:16vh auto 0;padding:0 20px;display:grid;gap:10px}
-#login h1{font-size:56px;background:var(--sol);color:#111216;padding:10px 16px;margin-bottom:14px;justify-self:start}
-header{background:var(--sol);color:#111216;display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;padding:8px 20px}
-header h1{font-size:34px;margin-right:auto}
-header a,header button{color:#111216;font-weight:600;padding:10px;background:none;border-color:transparent}
+#login h1{background:#12324f;padding:12px;line-height:0;margin-bottom:14px;justify-self:start}
+header{background:#12324f;color:#fff;display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;padding:8px 20px}
+header h1{margin-right:auto;line-height:0}header h1 img{height:72px;width:auto}#login h1 img{width:100%;max-width:300px;height:auto}
+header a,header button{color:#fff;font-weight:600;padding:10px;background:none;border-color:transparent}
 #btTelegram.falta{background:#111216;color:#fff;padding:0 14px}
 #corpo{display:grid;grid-template-columns:264px minmax(0,1fr);align-items:start}
 nav{position:sticky;top:0;height:100dvh;overflow:auto;padding:18px 12px 100px;border-right:1px solid var(--fio)}

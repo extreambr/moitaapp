@@ -1,5 +1,5 @@
 @echo off
-title Gibiteca - Instalador
+title Gibimania - Instalador
 if not exist "%~dp0arquivos\node.exe" (
   echo.
   echo  Extraia o ZIP inteiro antes: botao direito no ZIP, "Extrair tudo".

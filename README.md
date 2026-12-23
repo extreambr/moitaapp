@@ -1,4 +1,4 @@
-# Gibiteca
+# Gibimania
 
 Leitor de quadrinhos para celular (PDF, CBR e CBZ) com zoom no balão, e um site de admin que organiza a biblioteca externa a partir de links do Telegram.
 
@@ -8,7 +8,7 @@ Leitor de quadrinhos para celular (PDF, CBR e CBZ) com zoom no balão, e um site
 
 ## 1. Subir o site (VPS Windows)
 
-Use o instalador: extraia `Gibiteca-Instalador-Windows.zip`, abra `INSTALAR.bat` e responda às perguntas. Ele traz o próprio Node, inicia com o Windows e cria o "Painel Gibiteca" para manutenção. Para atualizar, rode o INSTALAR da versão nova.
+Use o instalador: extraia `Gibimania-Instalador-Windows.zip`, abra `INSTALAR.bat` e responda às perguntas. Ele traz o próprio Node, inicia com o Windows e cria o "Painel Gibimania" para manutenção. Para atualizar, rode o INSTALAR da versão nova.
 
 Para gerar o instalador depois de mudar o código: `npm ci && npm run build && npm run pacote-windows` (em Linux ou no GitHub Actions).
 
@@ -30,13 +30,13 @@ O admin de fora da VPS usa `https://IP:PORT_ADMIN/admin/` com certificado própr
 2. Em Settings > Secrets and variables > Actions:
    - Secrets: `KEYSTORE_BASE64` e `KEYSTORE_PASSWORD` (vieram separados deste projeto).
    - O endereço do site fica em `leitor/config.js` (fonte única do APK). A variável `SERVIDOR_URL`, se existir, tem prioridade.
-3. A cada envio para `main`, o APK sai em Releases > apk-latest > `Gibiteca.apk`.
+3. A cada envio para `main`, o APK sai em Releases > apk-latest > `Gibimania.apk`.
 
 Sem os dois segredos o APK também é gerado, mas cada um com uma assinatura diferente: para atualizar seria preciso desinstalar, e isso apaga a biblioteca do aparelho.
 
 ## Como funciona no celular
 
-- Item da biblioteca externa: "Baixar no Telegram" abre a mensagem. Depois de baixar, toque no arquivo e escolha Gibiteca. O app reconhece o arquivo pelo nome e tamanho e usa a capa e o título do site.
+- Item da biblioteca externa: "Baixar no Telegram" abre a mensagem. Depois de baixar, toque no arquivo e escolha Gibimania. O app reconhece o arquivo pelo nome e tamanho e usa a capa e o título do site.
 - Prateleiras de mesmo nome nas duas bibliotecas aparecem como uma só quando os dois filtros estão ligados.
 - Pastas podem ter subpastas. No admin, digite `Histórias Brasileiras/Curupira` para criar as duas de uma vez.
 - Toque em um quadro (cena) amplia o quadro; toque no topo da tela mostra os controles.
