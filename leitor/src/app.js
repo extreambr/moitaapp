@@ -163,7 +163,7 @@ function fichaExterna(x) {
   });
   abrirFolha(el('div', { className: 'ficha' }, lado, el('div', {}, el('h2', { textContent: x.titulo }), el('p', { className: 'nota', textContent: [x.arquivo?.split('.').pop().toUpperCase(), tam(x.tamanho)].filter(Boolean).join(', ') }))),
     textoDescricao(x.descricao),
-    el('ol', { className: 'passos' }, el('li', { textContent: 'Baixe o arquivo no Telegram.' }), el('li', { textContent: noApp ? 'Toque nele e escolha Gibiteca, ou use Compartilhar.' : 'Volte aqui e toque em "Já baixei", ou arraste o arquivo para esta janela.' }), el('li', { textContent: 'Ele entra na sua estante com esta capa e este título.' })),
+    el('ol', { className: 'passos' }, el('li', { textContent: noApp ? 'Baixe o arquivo no Telegram, toque nos três pontos dele e em "Salvar em Downloads".' : 'Baixe o arquivo no Telegram.' }), el('li', { textContent: noApp ? 'Volte aqui e toque em "Já baixei": abre direto na pasta do Telegram.' : 'Volte aqui e toque em "Já baixei", ou arraste o arquivo para esta janela.' }), el('li', { textContent: 'Ele entra na sua estante com esta capa e este título.' })),
     el('div', { className: 'pe' }, a, bt('Já baixei', 'contorno', () => { ligando = x; $('arquivo').click(); })));
 }
 let ligando = null;
@@ -210,8 +210,20 @@ function organizar() {
     el('div', { className: 'dupla' }, nome, bt('Criar', 'cheio', async () => { if (nome.value.trim()) { await criarPrateleira(nome.value.trim()); organizar(); desenhar(); } })));
 }
 const chaveLiga = (t, k, f) => { const i = el('input', { type: 'checkbox', checked: conf[k] }); i.onchange = () => tentar(async () => { conf[k] = i.checked; await salvarConf(); f?.(); }); return el('label', { className: 'troca' }, i, t); };
+// Só no APK: pasta em que o "Abrir arquivo" começa
+function campoPasta() {
+  if (!noApp || !window.AppAndroid.pasta) return null;
+  const s = el('select', {}), pinta = () => {
+    const [modo, nome] = window.AppAndroid.pasta().split('|');
+    s.replaceChildren(...[['telegram', 'Telegram (padrão)'], ['downloads', 'Downloads'], ['ultima', 'Última pasta usada'], ...(nome ? [['escolhida', nome]] : []), ['outra', 'Escolher outra pasta…']].map(([value, textContent]) => el('option', { value, textContent })));
+    s.value = modo === 'outra' ? 'escolhida' : modo;
+  };
+  s.onchange = () => window.AppAndroid.definirPasta(s.value);
+  window.pastaMudou = pinta; pinta();
+  return el('label', {}, '"Abrir arquivo" começa na pasta', s);
+}
 function abrirAjustes() {
-  abrirFolha(el('h2', { textContent: 'Ajustes' }), chaveLiga('Ampliar o balão com um toque', 'balao'), chaveLiga('Ampliar o quadro com um toque', 'quadro'), chaveLiga('Ler da direita para a esquerda (mangá)', 'direitaEsquerda'),
+  abrirFolha(el('h2', { textContent: 'Ajustes' }), chaveLiga('Ampliar o balão com um toque', 'balao'), chaveLiga('Ampliar o quadro com um toque', 'quadro'), chaveLiga('Ler da direita para a esquerda (mangá)', 'direitaEsquerda'), campoPasta(),
     el('div', { className: 'pe' }, bt('Fechar', 'cheio', () => folha.close())));
 }
 

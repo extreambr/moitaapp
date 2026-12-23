@@ -4,9 +4,12 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.view.View;
 import android.view.WindowManager;
@@ -40,7 +43,8 @@ import java.util.Map;
 public class MainActivity extends Activity {
     // Endereço interno: nunca vai à rede, é respondido por shouldInterceptRequest.
     private static final String HOST = "app.gibiteca.local";
-    private static final int ESCOLHER = 1;
+    private static final int ESCOLHER = 1, MUDAR_PASTA = 2;
+    private static final String ARMAZENAMENTO = "com.android.externalstorage.documents";
     private static final Map<String, String> TIPOS = new HashMap<>();
     static {
         TIPOS.put("html", "text/html"); TIPOS.put("js", "text/javascript"); TIPOS.put("css", "text/css");
@@ -142,6 +146,8 @@ public class MainActivity extends Activity {
             escolha = cb;
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
             i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            Uri inicio = pastaInicial();
+            if (inicio != null) i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, inicio); // se não existir, o Android abre a última usada
             try { startActivityForResult(i, ESCOLHER); }
             catch (ActivityNotFoundException e) { escolha = null; avisar("Nenhum gerenciador de arquivos encontrado"); return false; }
             return true;
@@ -151,6 +157,17 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int pedido, int resultado, Intent d) {
         super.onActivityResult(pedido, resultado, d);
+        if (pedido == MUDAR_PASTA) {
+            Uri t = resultado == RESULT_OK && d != null ? d.getData() : null;
+            if (t != null) {
+                String id = DocumentsContract.getTreeDocumentId(t);
+                String nome = id.substring(Math.max(id.lastIndexOf('/'), id.lastIndexOf(':')) + 1);
+                ajustes().edit().putString("modo", "outra").putString("nome", nome.isEmpty() ? "Armazenamento" : nome)
+                    .putString("uri", DocumentsContract.buildDocumentUri(t.getAuthority(), id).toString()).apply();
+            }
+            web.evaluateJavascript("window.pastaMudou&&pastaMudou()", null);
+            return;
+        }
         if (pedido != ESCOLHER || escolha == null) return;
         List<Uri> us = resultado == RESULT_OK && d != null ? uris(d) : new ArrayList<Uri>();
         escolha.onReceiveValue(us.isEmpty() ? null : us.toArray(new Uri[0]));
@@ -163,6 +180,20 @@ public class MainActivity extends Activity {
         if (c != null) for (int k = 0; k < c.getItemCount(); k++) if (c.getItemAt(k).getUri() != null) us.add(c.getItemAt(k).getUri());
         if (us.isEmpty() && d.getData() != null) us.add(d.getData());
         return us;
+    }
+
+    /* ---------- pasta em que o "Abrir arquivo" começa ---------- */
+    private SharedPreferences ajustes() { return getSharedPreferences("pasta", MODE_PRIVATE); }
+
+    private Uri pastaInicial() {
+        String modo = ajustes().getString("modo", "telegram");
+        if ("outra".equals(modo)) { String u = ajustes().getString("uri", null); return u == null ? null : Uri.parse(u); }
+        if ("downloads".equals(modo)) return DocumentsContract.buildDocumentUri(ARMAZENAMENTO, "primary:Download");
+        if ("ultima".equals(modo)) return null;
+        // o Telegram atual salva em Download/Telegram; versões antigas, em Telegram/Telegram Documents
+        File raiz = Environment.getExternalStorageDirectory();
+        boolean antiga = !new File(raiz, "Download/Telegram").isDirectory() && new File(raiz, "Telegram/Telegram Documents").isDirectory();
+        return DocumentsContract.buildDocumentUri(ARMAZENAMENTO, antiga ? "primary:Telegram/Telegram Documents" : "primary:Download/Telegram");
     }
 
     /* ---------- arquivos vindos do Telegram e de outros apps ---------- */
@@ -215,6 +246,18 @@ public class MainActivity extends Activity {
 
     /* ---------- o que o app web chama ---------- */
     private class Ponte {
+        @JavascriptInterface
+        public String pasta() { return ajustes().getString("modo", "telegram") + "|" + ajustes().getString("nome", ""); }
+
+        @JavascriptInterface
+        public void definirPasta(String modo) { // telegram, downloads, ultima, escolhida (a que já foi escolhida) ou outra (abre o seletor)
+            if (!"outra".equals(modo)) { ajustes().edit().putString("modo", "escolhida".equals(modo) ? "outra" : modo).apply(); return; }
+            runOnUiThread(() -> {
+                try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), MUDAR_PASTA); }
+                catch (ActivityNotFoundException e) { avisar("Nenhum gerenciador de arquivos encontrado"); }
+            });
+        }
+
         @JavascriptInterface
         public void pronto() { runOnUiThread(() -> { pronto = true; entregar(); }); }
 
