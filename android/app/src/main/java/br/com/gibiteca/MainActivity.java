@@ -1,0 +1,236 @@
+package br.com.gibiteca;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.OpenableColumns;
+import android.view.View;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Casca do app: mostra o leitor (assets/app) e entrega a ele os arquivos abertos em outros apps. */
+public class MainActivity extends Activity {
+    // Endereço interno: nunca vai à rede, é respondido por shouldInterceptRequest.
+    private static final String HOST = "app.gibiteca.local";
+    private static final int ESCOLHER = 1;
+    private static final Map<String, String> TIPOS = new HashMap<>();
+    static {
+        TIPOS.put("html", "text/html"); TIPOS.put("js", "text/javascript"); TIPOS.put("css", "text/css");
+        TIPOS.put("svg", "image/svg+xml"); TIPOS.put("png", "image/png"); TIPOS.put("jpg", "image/jpeg");
+        TIPOS.put("woff2", "font/woff2"); TIPOS.put("wasm", "application/wasm"); TIPOS.put("webmanifest", "application/manifest+json");
+    }
+
+    private WebView web;
+    private ValueCallback<Uri[]> escolha;
+    private boolean pronto = false;
+    private final List<String[]> pendentes = new ArrayList<>(); // {nome, id}
+    private final List<String> entregues = new ArrayList<>();
+    private int contador = 0;
+
+    @Override
+    protected void onCreate(Bundle salvo) {
+        super.onCreate(salvo);
+        limparRecebidos();
+        web = new WebView(this);
+        setContentView(web);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(true);
+        s.setTextZoom(100);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW); // site do admin pode estar sem https
+        web.addJavascriptInterface(new Ponte(), "AppAndroid");
+        web.setWebViewClient(new Cliente());
+        web.setWebChromeClient(new Escolhedor());
+        web.loadUrl("https://" + HOST + "/index.html");
+        if (salvo == null) receber(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); receber(i); }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
+
+    @Override
+    protected void onDestroy() { web.destroy(); super.onDestroy(); }
+
+    /* ---------- páginas do app ---------- */
+    private class Cliente extends WebViewClient {
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+            Uri u = r.getUrl();
+            if (!HOST.equals(u.getHost())) return null;
+            String c = u.getPath() == null ? "" : u.getPath();
+            try {
+                if (c.startsWith("/recebido/")) {
+                    String id = c.substring(10);
+                    if (!id.matches("\\d+")) return naoAchei();
+                    return resposta("application/octet-stream", new FileInputStream(new File(pasta(), id)));
+                }
+                if (c.equals("/")) c = "/index.html";
+                String tipo = TIPOS.get(c.substring(c.lastIndexOf('.') + 1));
+                return resposta(tipo == null ? "application/octet-stream" : tipo, getAssets().open("app" + c));
+            } catch (IOException e) { return naoAchei(); }
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+            Uri u = r.getUrl();
+            if (HOST.equals(u.getHost())) return false;
+            String e = u.getScheme();
+            if ("https".equals(e) || "http".equals(e)) {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } // t.me abre direto no Telegram
+                catch (ActivityNotFoundException x) { avisar("Nenhum app abre esse link"); }
+            }
+            return true;
+        }
+
+        @Override
+        public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+            recreate(); // faltou memória: recarrega em vez de fechar o app
+            return true;
+        }
+    }
+
+    private static WebResourceResponse resposta(String tipo, InputStream dados) {
+        boolean texto = tipo.startsWith("text/") || tipo.contains("json") || tipo.contains("svg");
+        return new WebResourceResponse(tipo, texto ? "utf-8" : null, dados);
+    }
+
+    private static WebResourceResponse naoAchei() {
+        WebResourceResponse r = resposta("text/plain", new ByteArrayInputStream(new byte[0]));
+        r.setStatusCodeAndReasonPhrase(404, "Not Found");
+        return r;
+    }
+
+    /* ---------- botão "Abrir arquivo" ---------- */
+    private class Escolhedor extends WebChromeClient {
+        @Override
+        public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+            if (escolha != null) escolha.onReceiveValue(null);
+            escolha = cb;
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+            i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            try { startActivityForResult(i, ESCOLHER); }
+            catch (ActivityNotFoundException e) { escolha = null; avisar("Nenhum gerenciador de arquivos encontrado"); return false; }
+            return true;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int pedido, int resultado, Intent d) {
+        super.onActivityResult(pedido, resultado, d);
+        if (pedido != ESCOLHER || escolha == null) return;
+        List<Uri> us = resultado == RESULT_OK && d != null ? uris(d) : new ArrayList<Uri>();
+        escolha.onReceiveValue(us.isEmpty() ? null : us.toArray(new Uri[0]));
+        escolha = null;
+    }
+
+    private static List<Uri> uris(Intent d) {
+        List<Uri> us = new ArrayList<>();
+        ClipData c = d.getClipData();
+        if (c != null) for (int k = 0; k < c.getItemCount(); k++) if (c.getItemAt(k).getUri() != null) us.add(c.getItemAt(k).getUri());
+        if (us.isEmpty() && d.getData() != null) us.add(d.getData());
+        return us;
+    }
+
+    /* ---------- arquivos vindos do Telegram e de outros apps ---------- */
+    @SuppressWarnings("deprecation")
+    private void receber(Intent i) {
+        if (i == null || i.getAction() == null || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        final List<Uri> us = new ArrayList<>();
+        if (Intent.ACTION_VIEW.equals(i.getAction()) && i.getData() != null) us.add(i.getData());
+        else if (Intent.ACTION_SEND.equals(i.getAction())) { Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM); if (u != null) us.add(u); }
+        else if (Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())) { ArrayList<Uri> l = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM); if (l != null) us.addAll(l); }
+        if (us.isEmpty()) return;
+        avisar("Recebendo arquivo…");
+        new Thread(() -> {
+            for (Uri u : us) {
+                if (!"content".equals(u.getScheme())) continue;
+                final String id;
+                synchronized (this) { id = String.valueOf(++contador); }
+                try (InputStream de = getContentResolver().openInputStream(u); OutputStream para = new FileOutputStream(new File(pasta(), id))) {
+                    if (de == null) throw new IOException("vazio");
+                    byte[] b = new byte[65536]; int n;
+                    while ((n = de.read(b)) > 0) para.write(b, 0, n);
+                    final String nome = nomeDe(u);
+                    runOnUiThread(() -> { pendentes.add(new String[]{nome, id}); entregar(); });
+                } catch (IOException | SecurityException e) { runOnUiThread(() -> avisar("Não consegui receber o arquivo")); }
+            }
+        }).start();
+    }
+
+    private String nomeDe(Uri u) {
+        try (Cursor c = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst() && c.getString(0) != null) return c.getString(0);
+        } catch (RuntimeException e) { /* usa o fim do endereço */ }
+        String f = u.getLastPathSegment();
+        return f == null ? "Quadrinho" : f.substring(f.lastIndexOf('/') + 1);
+    }
+
+    private void entregar() {
+        if (!pronto || pendentes.isEmpty()) return;
+        JSONArray l = new JSONArray();
+        try {
+            for (String[] p : pendentes) { l.put(new JSONObject().put("nome", p[0]).put("url", "https://" + HOST + "/recebido/" + p[1])); entregues.add(p[1]); }
+        } catch (org.json.JSONException e) { return; }
+        pendentes.clear();
+        web.evaluateJavascript("receberDoAndroid(" + l + ")", null);
+    }
+
+    private File pasta() { File p = new File(getCacheDir(), "recebidos"); p.mkdirs(); return p; }
+    private void limparRecebidos() { File[] fs = pasta().listFiles(); if (fs != null) for (File f : fs) f.delete(); }
+    private void avisar(String t) { Toast.makeText(this, t, Toast.LENGTH_SHORT).show(); }
+
+    /* ---------- o que o app web chama ---------- */
+    private class Ponte {
+        @JavascriptInterface
+        public void pronto() { runOnUiThread(() -> { pronto = true; entregar(); }); }
+
+        @JavascriptInterface
+        public void recebido() { runOnUiThread(() -> { for (String id : entregues) new File(pasta(), id).delete(); entregues.clear(); }); }
+
+        @JavascriptInterface
+        @SuppressWarnings("deprecation")
+        public void tela(boolean lendo) { // leitura em tela cheia, sem apagar
+            runOnUiThread(() -> {
+                if (lendo) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                getWindow().getDecorView().setSystemUiVisibility(lendo
+                    ? View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+            });
+        }
+    }
+}

@@ -1,0 +1,35 @@
+{
+  "name": "gibiteca",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Leitor de quadrinhos (PDF, CBR, CBZ) com biblioteca externa organizada por um site admin",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "build": "node scripts/build.js",
+    "telegram-login": "node scripts/telegram-login.js",
+    "test": "node --test tests/*.test.js",
+    "pacote-windows": "node scripts/pacote-windows.js"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "@zip.js/zip.js": "^2.28.0",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "node-unrar-js": "^2.0.2",
+    "pdfjs-dist": "^6.5.438",
+    "telegram": "^2.26.22"
+  },
+  "devDependencies": {
+    "@fontsource/barlow": "^5.3.1",
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "esbuild": "^0.28.2",
+    "sortablejs": "^1.15.7"
+  },
+  "overrides": {
+    "domutils": ">=4.0.3"
+  }
+}

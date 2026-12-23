@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gibiteca: admin</title>
+<link rel="icon" href="../app/icones/icone.svg">
+<link rel="stylesheet" href="../app/fontes.css">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<form id="login" hidden>
+  <h1>Gibiteca</h1>
+  <label for="senha">Senha do administrador</label>
+  <input id="senha" type="password" autocomplete="current-password" required>
+  <p class="erro" id="erroLogin" role="alert"></p>
+  <button class="cheio">Entrar</button>
+</form>
+
+<div id="painel" hidden>
+  <header>
+    <h1>Gibiteca</h1>
+    <a href="../app/" target="_blank" rel="noopener">Ver no app</a>
+    <button id="sair" class="liso">Sair</button>
+  </header>
+  <p id="avisoTelegram" hidden>Nenhuma conta do Telegram conectada. Só dá para ler canais públicos, e a capa vem da miniatura (quando existe). Para usar a primeira página, rode <code>npm run telegram-login</code> no servidor.</p>
+
+  <form id="importar">
+    <label for="links">Links do Telegram, um por linha</label>
+    <textarea id="links" rows="3" placeholder="https://t.me/canal/123" required></textarea>
+    <div class="linha">
+      <label class="campo">Colocar em <select id="destino"></select></label>
+      <label class="marca"><input type="checkbox" id="publicar" checked> Mostrar no app assim que ler</label>
+      <button class="cheio">Adicionar</button>
+    </div>
+    <div id="resultado" role="status"></div>
+  </form>
+
+  <div class="barra">
+    <input type="search" id="busca" placeholder="Buscar pelo título" aria-label="Buscar pelo título">
+    <button id="novaPrateleira">Nova prateleira</button>
+  </div>
+  <p class="dica">Arraste as capas para mudar de lugar ou de prateleira. No celular, segure um instante antes de arrastar.</p>
+  <main id="estante"></main>
+</div>
+
+<dialog id="dlgItem"><form method="dialog" id="formItem">
+  <h2>Editar quadrinho</h2>
+  <div class="duas">
+    <div class="ladoCapa">
+      <div id="dCapa" class="capa"></div>
+      <label class="botao">Trocar capa<input type="file" id="dArquivo" accept="image/*"></label>
+    </div>
+    <div>
+      <label>Título<input id="dTitulo" maxlength="200" required></label>
+      <label>Descrição<textarea id="dDescricao" rows="5" maxlength="4000"></textarea></label>
+      <label>Link<input id="dLink" required></label>
+      <label>Prateleira<select id="dPrateleira"></select></label>
+      <label class="marca"><input type="checkbox" id="dPublicado"> Mostrar no app</label>
+      <p id="dMeta"></p>
+    </div>
+  </div>
+  <p class="erro" id="dErro" role="alert"></p>
+  <div class="acoes">
+    <button type="button" id="dExcluir" class="perigo">Excluir</button>
+    <button type="button" id="dReler">Ler do Telegram de novo</button>
+    <span></span>
+    <button type="button" class="fecha">Cancelar</button>
+    <button type="submit" class="cheio">Salvar</button>
+  </div>
+</form></dialog>
+
+<dialog id="dlgPergunta"><form method="dialog">
+  <h2 id="pTitulo"></h2><p id="pTexto"></p>
+  <input id="pCampo" maxlength="80" aria-labelledby="pTitulo">
+  <div class="acoes"><span></span><button type="button" class="fecha">Cancelar</button><button class="cheio" id="pOk" value="ok"></button></div>
+</form></dialog>
+<div id="toast" role="status"></div>
+<script src="sortable.min.js"></script>
+<script type="module" src="admin.js"></script>
+</body>
+</html>

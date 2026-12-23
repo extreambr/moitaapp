@@ -1,0 +1,17 @@
+GIBITECA - INSTALAÇÃO NA VPS WINDOWS
+
+Precisa de Windows Server 2016 ou mais novo, 64 bits. Não precisa instalar mais nada.
+
+1. Copie o ZIP para a VPS e escolha "Extrair tudo".
+2. Abra INSTALAR.bat e aceite o pedido de administrador.
+   Se o Windows avisar que o arquivo é desconhecido: "Mais informações" > "Executar assim mesmo".
+3. Responda às perguntas. Enter aceita a sugestão entre colchetes.
+4. No fim, a área de trabalho terá "Admin Gibiteca" e "Painel Gibiteca".
+   O admin precisa do Edge, Chrome ou Firefox (não abre no Internet Explorer).
+
+ATUALIZAR: rode o INSTALAR.bat da versão nova. Senha, Telegram, prateleiras e capas são mantidos.
+PROBLEMAS: abra o "Painel Gibiteca" e escolha 8 para ver o registro.
+CÓPIA DE SEGURANÇA: guarde a pasta "dados" e o arquivo ".env" de dentro de C:\Gibiteca.
+
+O instalador usa um Node próprio, dentro da pasta da Gibiteca, e não altera
+outros programas da VPS.
