@@ -10,7 +10,7 @@ import { capaDeImagem } from './capa.js';
 const publico = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 const DIAS = 30;
 
-export function criarApp({ dados, senha, segredo, telegram, adminExterno = true }) {
+export function criarApp({ dados, senha, segredo, telegram, adminExterno = true, portaSegura = 0 }) {
   const store = abrirStore(dados);
   const app = express();
   app.disable('x-powered-by');
@@ -30,9 +30,14 @@ export function criarApp({ dados, senha, segredo, telegram, adminExterno = true 
 
   /* ---------- parte pública: o que o aplicativo lê ---------- */
   app.get('/health', (_q, r) => r.json({ ok: true, app: 'gibiteca' }));
-  // ADMIN_EXTERNO=nao: admin só na própria máquina, ou de fora quando houver HTTPS na frente
+  // Admin: na própria máquina ou por conexão criptografada. De fora, por http, vai para a porta segura.
   const daCasa = (q) => q.secure || /^(::ffff:)?127\.|^::1$/.test(q.ip || '');
-  app.use(['/admin', '/api/admin'], (q, r, n) => (adminExterno || daCasa(q) ? n() : r.status(403).type('text').send('O admin só abre dentro do servidor. Para liberar, use o painel da Gibiteca na VPS.')));
+  app.use(['/admin', '/api/admin'], (q, r, n) => {
+    const diretoSeguro = q.socket.encrypted; // porta própria: só existe quando o acesso de fora está ligado
+    if (diretoSeguro ? adminExterno : daCasa(q)) return n();
+    if (adminExterno && portaSegura && q.method === 'GET' && q.baseUrl === '/admin') return r.redirect(`https://${q.hostname}:${portaSegura}/admin/`);
+    r.status(403).type('text').send('O admin só abre dentro da VPS. Para liberar, use o Painel Gibiteca (opção 6).');
+  });
   app.use(['/api/catalogo', '/capas'], (_q, r, n) => { r.set('Access-Control-Allow-Origin', '*'); n(); });
   app.get('/api/catalogo', (_q, r) => { r.set('Cache-Control', 'no-cache'); r.json(store.catalogoPublico()); });
   app.use('/capas', express.static(store.pastaCapas, { maxAge: '30d', immutable: true, index: false }));
@@ -146,6 +151,27 @@ export function criarApp({ dados, senha, segredo, telegram, adminExterno = true 
     const i = store.trocarCapa(q.params.id, jpg);
     r.json(store.atualizarItem(i.id, { editado: { ...i.editado, capa: true }, aviso: null }));
   });
+  adm.post('/itens/lote', (q, r) => { // uma ação em vários de uma vez
+    const { ids, acao, prateleiraId } = q.body || {};
+    if (!Array.isArray(ids) || !ids.length || ids.length > 5000) return r.status(400).json({ erro: 'Selecione pelo menos um quadrinho' });
+    const existem = ids.filter((id) => typeof id === 'string' && Object.hasOwn(store.tudo().itens, id));
+    const f = { mover: (id) => store.moverItem(id, prateleiraId || null), mostrar: (id) => store.atualizarItem(id, { publicado: true }), esconder: (id) => store.atualizarItem(id, { publicado: false }),
+      excluir: (id) => store.excluirItem(id), reler: (id) => { store.atualizarItem(id, { situacao: 'fila', aviso: null }); enfileirar(id); } }[Object.hasOwn({ mover: 1, mostrar: 1, esconder: 1, excluir: 1, reler: 1 }, acao) ? acao : ''];
+    if (!f) return r.status(400).json({ erro: 'Ação inválida' });
+    store.juntar(() => existem.forEach(f)); r.json({ feitos: existem.length });
+  });
+
+  /* vinculação do Telegram */
+  const limite = rateLimit({ windowMs: 15 * 60e3, limit: 30, standardHeaders: true, legacyHeaders: false, message: { erro: 'Muitas tentativas. Aguarde 15 minutos.' } });
+  adm.get('/telegram', (_q, r) => r.json(telegram.situacao()));
+  adm.post('/telegram/iniciar', limite, async (q, r) => r.json(await telegram.iniciar(q.body || {})));
+  adm.post('/telegram/responder', limite, async (q, r) => r.json(await telegram.responder(q.body?.tipo === 'senha' ? 'senha' : 'codigo', q.body?.valor)));
+  adm.post('/telegram/cancelar', (_q, r) => { telegram.cancelar(); r.json({ ok: true }); });
+  adm.post('/telegram/desvincular', async (_q, r) => { await telegram.desvincular(); r.json({ ok: true }); });
+  telegram.aoVincular?.(() => { // com a conta nova, tenta de novo o que ficou com erro ou sem capa boa
+    for (const i of Object.values(store.tudo().itens)) if (!i.editado.capa && (i.situacao === 'erro' || i.aviso)) { store.atualizarItem(i.id, { situacao: 'fila', aviso: null }); enfileirar(i.id); }
+  });
+
   adm.post('/itens/:id/reler', (q, r) => { // volta para capa, título e descrição automáticos
     store.atualizarItem(q.params.id, { situacao: 'fila', aviso: null, editado: {} });
     enfileirar(q.params.id); r.json({ ok: true });

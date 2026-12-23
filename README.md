@@ -16,14 +16,13 @@ Sem instalador (Linux ou manual): Node 22+, `npm ci --omit=dev`, copie `.env.exa
 
 O celular precisa alcançar o endereço da VPS. O ideal é um domínio com HTTPS na frente (proxy reverso para a porta do site): sem HTTPS, a senha do admin passa sem criptografia, e a versão de navegador não instala nem funciona sem internet.
 
-## 2. Conectar o Telegram
+## 2. Vincular o Telegram
 
-1. Entre em https://my.telegram.org, "API development tools", e crie um app para obter `api_id` e `api_hash`.
-2. No "Painel Gibiteca", escolha 4 e siga as perguntas. (Sem o instalador: `npm run telegram-login` e reinicie.)
+No admin, toque em "Vincular Telegram" e siga os passos. Você precisa do `api_id` e do `api_hash` de https://my.telegram.org (API development tools), uma única vez. A sessão fica em `dados/telegram.json` e dá acesso à conta: não compartilhe.
 
-Use uma conta que participe dos canais privados que você quer ler. O `.env` passa a dar acesso a essa conta: não publique e não compartilhe.
+Sem a vinculação, o site só lê canais públicos, com a miniatura no lugar da primeira página, quando existir.
 
-Sem essa conexão, o site só lê canais públicos: título, tamanho e legenda, com a miniatura no lugar da primeira página, quando existir.
+O admin de fora da VPS usa `https://IP:PORT_ADMIN/admin/` com certificado próprio, em `dados/tls/`. Para usar um certificado de verdade, troque `chave.pem` e `certificado.pem` nessa pasta e reinicie.
 
 ## 3. Gerar o APK
 

@@ -124,5 +124,10 @@ export function criarTelegram({ apiId, apiHash, sessao, maxMB = 600, extrair = e
     } finally { await fs.promises.rm(pasta, { recursive: true, force: true }); } // o quadrinho nunca fica no servidor
   }
 
-  return { configurado, buscar: (alvo, p) => (configurado ? porConta(alvo, p) : porPaginaPublica(alvo)) };
+  return {
+    configurado,
+    encerrar() { cliente?.disconnect().catch(() => {}); cliente = null; },
+    async sair() { if (!configurado) return; const c = await conectar(), m = await import('telegram'), { Api } = m.default ?? m; await c.invoke(new Api.auth.LogOut()); this.encerrar(); },
+    buscar: (alvo, p) => (configurado ? porConta(alvo, p) : porPaginaPublica(alvo)),
+  };
 }

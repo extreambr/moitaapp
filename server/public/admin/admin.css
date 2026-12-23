@@ -14,36 +14,50 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--tinta);flex:none}
 .erro{color:var(--perigo);margin:8px 0;font-weight:600}.erro:empty{display:none}
 #login{max-width:360px;margin:16vh auto 0;padding:0 20px;display:grid;gap:10px}
 #login h1{font-size:56px;background:var(--sol);color:#111216;padding:10px 16px;margin-bottom:14px;justify-self:start}
-header{background:var(--sol);color:#111216;display:flex;align-items:center;gap:8px;padding:10px max(20px,calc(50vw - 600px))}
+header{background:var(--sol);color:#111216;display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;padding:8px 20px}
 header h1{font-size:34px;margin-right:auto}
-header a,header button{color:#111216;font-weight:600;padding:10px}
-#painel>*:not(header){max-width:1200px;margin-inline:auto;padding-inline:20px}
-#avisoTelegram{margin-block:16px 0}
-#avisoTelegram code{font-size:14px}
-#importar{margin-top:20px}
-#importar>label{font-weight:600;display:block;margin-bottom:6px}
-.linha{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;margin-top:10px}
-.linha .cheio{margin-left:auto}
-.campo{display:flex;align-items:center;gap:8px;white-space:nowrap}
+header a,header button{color:#111216;font-weight:600;padding:10px;background:none;border-color:transparent}
+#btTelegram.falta{background:#111216;color:#fff;padding:0 14px}
+#corpo{display:grid;grid-template-columns:264px minmax(0,1fr);align-items:start}
+nav{position:sticky;top:0;height:100dvh;overflow:auto;padding:18px 12px 100px;border-right:1px solid var(--fio)}
+nav h2{font-size:20px;padding:20px 10px 6px}
+nav ul{list-style:none;margin:0;padding:0}
+nav li button{width:100%;border:0;background:none;padding:0 10px;justify-content:space-between;gap:8px;text-align:left;font-weight:500;line-height:1.2}
+nav li button span{overflow-wrap:anywhere;padding:8px 0}
+nav li button small{font-size:14px;color:var(--meio)}
+nav li button[aria-current]{background:var(--tinta);color:var(--papel);font-weight:600}nav li button[aria-current] small{color:inherit}
+nav li.apagada span{opacity:.55;text-decoration:line-through}
+nav li.alvo button{outline:3px solid #009fe3;outline-offset:-3px}
+#menu li button{cursor:grab}
+#novaPrateleira{display:flex;gap:6px;padding:10px 0 0 10px}#novaPrateleira button{padding:0 12px;flex:none}
+main{padding:18px 24px 140px;min-height:100dvh}
+.barra{display:flex;gap:12px}.barra input{flex:1}.barra button{flex:none}
+.cab{display:flex;flex-wrap:wrap;align-items:center;gap:2px 4px;margin-top:22px}
+.cab h2{font-size:32px;margin-right:auto;overflow-wrap:anywhere}
+.cab h2 small{font:400 16px Barlow,sans-serif;color:var(--meio);margin-left:8px}
+.cab button{border-color:transparent;background:none;padding:0 10px}
 .marca{display:flex;align-items:center;gap:8px;min-height:44px}
-#resultado{margin-top:8px}#resultado ul{margin:4px 0;padding-left:20px;overflow-wrap:anywhere}
-.barra{display:flex;gap:12px;margin-top:28px!important}.barra input{flex:1}.barra button{flex:none}
-.dica{color:var(--meio);margin-block:8px 0}
-.prateleira{margin-top:26px}
-.prateleira>div:first-child{display:flex;align-items:center;gap:4px}
-.prateleira h2{font-size:26px;margin-right:auto;overflow-wrap:anywhere}
-.prateleira h2 small{font:400 15px Barlow,sans-serif;color:var(--meio);margin-left:6px}
-.prateleira button{border-color:transparent;background:none;padding:0 10px}
-.oculta .itens{opacity:.45}
-.itens{display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px;min-height:96px;padding:12px 0 0;border-bottom:6px solid var(--tinta)}
-.itens:empty::before{content:"Vazia. Arraste capas para cá.";color:var(--meio);align-self:center}
-.item{width:124px;cursor:grab;padding:0;border:0;background:none;display:block;text-align:left;border-radius:0;min-height:0;font-weight:500;line-height:1.25}
-.prateleira .item{padding:0}
-.item .t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:15px;margin:6px 0 2px}
-.item .s{font-size:13px;color:var(--meio);display:block;margin-bottom:10px}.item .s.ruim{color:var(--perigo)}
-.capa{aspect-ratio:2/3;background:var(--fio) center/cover;display:flex;align-items:flex-end;padding:8px;font:700 17px/1.05 "Barlow Condensed",sans-serif;overflow:hidden;overflow-wrap:anywhere;color:var(--tinta)}
-.rascunho .capa{opacity:.45}
+#resultado{margin:8px 0}#resultado ul{margin:4px 0;padding-left:20px;overflow-wrap:anywhere}
+.itens:empty{min-height:56px!important;padding:0!important}#painel:has(#lote:not([hidden]))~#toast{bottom:150px}
+.itens{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:20px 16px;min-height:120px;padding:14px 0}
+.vazio{color:var(--meio);margin:14px 0;max-width:36rem}.vazio button{margin-top:12px;display:flex;color:var(--tinta)}
+.item{position:relative}
+.item .capa{cursor:grab;width:100%}
+.item input{position:absolute;left:0;top:0;width:44px;height:44px;margin:0;padding:0;opacity:0;cursor:pointer;z-index:1}
+.item i{position:absolute;left:8px;top:8px;width:26px;height:26px;border:2px solid #111216;background:#fff;border-radius:4px;color:#111216;display:grid;place-items:center;font:700 18px/1 Barlow,sans-serif;pointer-events:none}
+.item input:checked+i{background:var(--sol)}.item input:checked+i::before{content:"\2713"}
+.item input:focus-visible+i{outline:3px solid #009fe3}
+.item:has(input:checked) .capa{outline:4px solid #009fe3}
+.item .t{display:block;width:100%;min-height:0;border:0;background:none;padding:6px 0 0;text-align:left;font-size:15px;font-weight:500;line-height:1.25;overflow-wrap:anywhere;border-radius:0}
+.item .t:hover{text-decoration:underline}
+.item .s{font-size:13px;color:var(--meio);display:block;margin-top:2px}.item .s.ruim{color:var(--perigo)}
+.capa{border:0;min-height:0;border-radius:0;aspect-ratio:2/3;background:var(--fio) center/cover;display:flex;align-items:flex-end;justify-content:flex-start;padding:8px;font:800 17px/1.05 "Barlow Condensed",sans-serif;overflow:hidden;overflow-wrap:anywhere;color:var(--tinta);text-align:left}
+.rascunho .capa{opacity:.4}
 .sortable-ghost{opacity:.3}
+#lote{position:fixed;left:0;right:0;bottom:0;background:#111216;color:#fff;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 20px;z-index:3}
+#lote strong{margin-right:8px}#lote select{width:auto;max-width:240px;background:var(--sol);color:#111216;border-color:var(--sol);font-weight:600;color-scheme:light}
+#lote button{background:none;color:#fff;border-color:#fff6;padding:0 12px}#loteTodos{margin-left:auto}
+#tg ol{padding-left:20px;margin:0 0 16px}#tg li{margin-bottom:8px}#tg a{color:inherit;font-weight:600}
 dialog{border:0;border-radius:10px;background:var(--papel);color:var(--tinta);width:min(760px,calc(100vw - 24px));padding:22px;max-height:92dvh;overflow:auto}
 dialog::backdrop{background:#000a}
 #dlgPergunta{width:min(440px,calc(100vw - 24px))}
@@ -55,4 +69,5 @@ dialog label :is(input,textarea,select){margin-top:4px}
 #dMeta{color:var(--meio);font-size:14px;margin:4px 0;overflow-wrap:anywhere}
 .acoes{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}.acoes span{flex:1}
 #toast{position:fixed;left:50%;bottom:24px;translate:-50% 0;background:#111216;color:#fff;padding:12px 18px;border-radius:6px;max-width:calc(100vw - 32px)}#toast:empty{display:none}
-@media(max-width:600px){.prateleira>div:first-child{flex-wrap:wrap}.prateleira h2{flex:1 0 100%}.duas{grid-template-columns:1fr}.ladoCapa{display:flex;gap:14px;align-items:end}.ladoCapa .capa{width:96px;flex:none}.acoes span{display:none}.acoes button{flex:1 1 45%}.item{width:calc((100% - 32px)/3)}.linha .cheio{width:100%}.prateleira button:not(.item){padding:0 8px;font-size:15px}}
+@media(max-width:820px){#corpo{display:block}nav{position:static;height:auto;border:0;padding:10px 16px 0}nav h2{display:none}nav ul{display:flex;gap:8px;overflow-x:auto;padding-bottom:8px}nav li{flex:none}nav li button{border:1px solid var(--meio);max-width:220px}#novaPrateleira{padding:0}main{padding:12px 16px 200px}}
+@media(max-width:600px){.duas{grid-template-columns:1fr}.ladoCapa{display:flex;gap:14px;align-items:end}.ladoCapa .capa{width:96px;flex:none}.acoes span{display:none}.acoes button{flex:1 1 45%}.itens{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 12px}.cab:not(:has(button:nth-of-type(2))) h2{flex:1}.cab:has(button:nth-of-type(2)) h2{flex:1 0 100%}#lote{padding:10px 12px;gap:6px}#lote button{font-size:15px;padding:0 9px}#loteTodos{margin:0}}

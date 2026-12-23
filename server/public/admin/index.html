@@ -20,29 +20,49 @@
 <div id="painel" hidden>
   <header>
     <h1>Gibiteca</h1>
+    <button id="btTelegram"></button>
     <a href="../app/" target="_blank" rel="noopener">Ver no app</a>
-    <button id="sair" class="liso">Sair</button>
+    <button id="sair">Sair</button>
   </header>
-  <p id="avisoTelegram" hidden>Nenhuma conta do Telegram conectada. Só dá para ler canais públicos, e a capa vem da miniatura (quando existe). Para usar a primeira página, rode <code>npm run telegram-login</code> no servidor.</p>
-
-  <form id="importar">
-    <label for="links">Links do Telegram, um por linha</label>
-    <textarea id="links" rows="3" placeholder="https://t.me/canal/123" required></textarea>
-    <div class="linha">
-      <label class="campo">Colocar em <select id="destino"></select></label>
-      <label class="marca"><input type="checkbox" id="publicar" checked> Mostrar no app assim que ler</label>
-      <button class="cheio">Adicionar</button>
-    </div>
-    <div id="resultado" role="status"></div>
-  </form>
-
-  <div class="barra">
-    <input type="search" id="busca" placeholder="Buscar pelo título" aria-label="Buscar pelo título">
-    <button id="novaPrateleira">Nova prateleira</button>
+  <div id="corpo">
+    <nav aria-label="Prateleiras">
+      <ul id="menuFixo"></ul>
+      <h2>Prateleiras</h2>
+      <ul id="menu"></ul>
+      <form id="novaPrateleira"><input id="nomeNova" maxlength="80" placeholder="Nova prateleira" aria-label="Nome da nova prateleira"><button>Criar</button></form>
+    </nav>
+    <main>
+      <div class="barra">
+        <input type="search" id="busca" placeholder="Procurar quadrinho ou prateleira" aria-label="Procurar quadrinho ou prateleira">
+        <button id="btAdicionar" class="cheio">Adicionar links</button>
+      </div>
+      <div id="titulo"></div>
+      <div id="estante"></div>
+    </main>
   </div>
-  <p class="dica">Arraste as capas para mudar de lugar ou de prateleira. No celular, segure um instante antes de arrastar.</p>
-  <main id="estante"></main>
+  <div id="lote" role="toolbar" aria-label="Ações para os selecionados" hidden>
+    <strong id="quantos"></strong>
+    <select id="loteMover" aria-label="Mover para a prateleira"></select>
+    <button data-acao="mostrar">Mostrar no app</button>
+    <button data-acao="esconder">Esconder</button>
+    <button data-acao="reler">Ler de novo</button>
+    <button data-acao="excluir">Excluir</button>
+    <button id="loteTodos">Selecionar todos</button>
+    <button id="loteLimpar">Cancelar</button>
+  </div>
 </div>
+
+<dialog id="dlgAdicionar"><form id="importar">
+  <h2>Adicionar links</h2>
+  <label>Links do Telegram, um por linha<textarea id="links" rows="5" placeholder="https://t.me/canal/123" required></textarea></label>
+  <label>Prateleira<select id="destino"></select></label>
+  <input id="destinoNova" maxlength="80" placeholder="Nome da nova prateleira" aria-label="Nome da nova prateleira" hidden>
+  <label class="marca"><input type="checkbox" id="publicar" checked> Mostrar no app assim que ler</label>
+  <div id="resultado" role="status"></div>
+  <div class="acoes"><span></span><button type="button" class="fecha">Fechar</button><button class="cheio">Adicionar</button></div>
+</form></dialog>
+
+<dialog id="dlgTelegram"><h2>Telegram</h2><div id="tg"></div></dialog>
 
 <dialog id="dlgItem"><form method="dialog" id="formItem">
   <h2>Editar quadrinho</h2>

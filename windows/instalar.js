@@ -100,6 +100,7 @@ async function pedirSenha() {
 const livreEm = (porta, host) => new Promise((r) => { const s = net.createServer().once('error', (e) => r(e.code === 'EAFNOSUPPORT' || e.code === 'EADDRNOTAVAIL')).listen({ port: porta, host, exclusive: true }, () => s.close(() => r(true))); });
 const responde = (porta) => new Promise((r) => { const s = net.connect(porta, '127.0.0.1'); s.setTimeout(700, () => { s.destroy(); r(false); }); s.once('connect', () => { s.destroy(); r(true); }).once('error', () => r(false)); });
 const livre = async (p) => !(await responde(p)) && (await livreEm(p, '0.0.0.0')) && (await livreEm(p, '::'));
+async function portaAdmin(porta) { let p = porta + 1; while (!(await livre(p))) p++; return p; }
 async function pedirPorta() {
   let sugestao = 3790; while (sugestao < 3890 && !(await livre(sugestao))) sugestao++;
   if (sugestao !== 3790) aviso(`A porta 3790 já está em uso por outro programa. Sugiro a ${sugestao}.`);
@@ -111,11 +112,12 @@ async function pedirPorta() {
   }
 }
 const enderecos = () => Object.values(os.networkInterfaces()).flat().filter((i) => i.family === 'IPv4' && !i.internal && !i.address.startsWith('169.254.')).map((i) => i.address);
+function abrirFirewall(casa) { const e = lerEnv(casa); firewall([e.PORT, e.ADMIN_EXTERNO === 'sim' && e.PORT_ADMIN].filter(Boolean).join(','), e.FIREWALL === 'sim'); }
 function firewall(porta, liberar) {
   rodar('netsh.exe', ['advfirewall', 'firewall', 'delete', 'rule', `name=${REGRA}`]);
   if (!liberar) return;
   const r = rodar('netsh.exe', ['advfirewall', 'firewall', 'add', 'rule', `name=${REGRA}`, 'dir=in', 'action=allow', 'protocol=TCP', `localport=${porta}`]);
-  if (r.ok) ok(`Porta ${porta} liberada no firewall do Windows`); else aviso(`Não consegui liberar a porta ${porta} no firewall: ${r.saida}`);
+  if (r.ok) ok(`Liberado no firewall do Windows: ${porta.replace(',', ' e ')}`); else aviso(`Não consegui liberar a porta ${porta} no firewall: ${r.saida}`);
 }
 
 /* ---------- serviço ---------- */
@@ -212,14 +214,18 @@ async function instalar() {
     casa = antes.casa;
     diz(`  Já existe uma instalação em ${casa} (versão ${antes.versao}).\n  Vou atualizar o programa e manter senha, Telegram, prateleiras e capas.\n`);
     if (!await simNao('Continuar?', true)) throw new Parar('Nada foi alterado.');
+    const e = lerEnv(casa), porta = Number(e.PORT) || 3790;
+    if (!e.PORT_ADMIN) { // versões até 1.1 não tinham o acesso criptografado
+      const adm = await simNao('Abrir o admin de fora da VPS, com conexão criptografada?', true);
+      cfg = { PORT: porta, PORT_ADMIN: await portaAdmin(porta), ADMIN_EXTERNO: adm ? 'sim' : 'nao', FIREWALL: adm ? 'sim' : e.FIREWALL || 'nao' };
+    }
   } else {
     diz('  Aperte Enter para aceitar o que está entre colchetes.\n');
     casa = await pedirPasta();
     const porta = await pedirPorta(), s = await pedirSenha(); if (s.gerada) senhaGerada = s.senha;
     const externo = await simNao('Liberar o site para celulares fora da VPS (abre a porta no firewall)?', true);
-    diz('\n  Sem HTTPS, a senha do admin viaja sem proteção pela internet.');
-    const adm = externo && await simNao('Permitir abrir o ADMIN também de fora da VPS?', false);
-    cfg = { ADMIN_SENHA: s.senha, PORT: porta, PASTA_DADOS: 'dados', ADMIN_EXTERNO: adm ? 'sim' : 'nao', FIREWALL: externo ? 'sim' : 'nao' };
+    const adm = externo && await simNao('Abrir também o admin de fora, com conexão criptografada?', true);
+    cfg = { ADMIN_SENHA: s.senha, PORT: porta, PASTA_DADOS: 'dados', PORT_ADMIN: await portaAdmin(porta), ADMIN_EXTERNO: adm ? 'sim' : 'nao', FIREWALL: externo ? 'sim' : 'nao' };
   }
 
   diz();
@@ -256,7 +262,7 @@ async function instalar() {
     fs.mkdirSync(path.dirname(registro), { recursive: true });
     fs.writeFileSync(registro, JSON.stringify({ casa, versao: antes?.versao || VERSAO }));
     criarTarefa(casa); ok('Programada para iniciar junto com o Windows');
-    if (!antes) firewall(porta, lerEnv(casa).FIREWALL === 'sim');
+    if (Object.keys(cfg).length) abrirFirewall(casa);
     ligar();
     if (!await esperarNoAr(casa)) throw new Parar('O servidor não respondeu.');
   } catch (e) {
@@ -270,11 +276,6 @@ async function instalar() {
   for (const p of [velho, noVelho]) await apagar(p).catch(() => {});
   ok(`Gibiteca ${VERSAO} no ar`);
 
-  const env = lerEnv(casa);
-  if (!env.TELEGRAM_SESSION) {
-    diz('\n  Falta conectar o Telegram para tirar a capa da primeira página.\n  Você precisa do api_id e api_hash de https://my.telegram.org (API development tools).');
-    if (await simNao('Conectar agora? (dá para fazer depois pelo painel)', false)) await telegram(casa);
-  }
   resumo(casa, senhaGerada);
 }
 function resumo(casa, senha) {
@@ -284,39 +285,36 @@ function resumo(casa, senha) {
   if (senha) diz(`  Senha do admin:        ${senha}   <- anote agora`);
   if (e.FIREWALL === 'sim') {
     for (const ip of ips) diz(`  Endereço para o app:   http://${ip}:${p}`);
-    diz(`  Se o celular não abrir, libere a porta ${p} também no painel do provedor\n  da VPS e confira se o IP acima é o público.`);
-    if (e.ADMIN_EXTERNO === 'nao') diz('  O admin só abre dentro da VPS. O painel permite mudar isso.');
+    if (e.ADMIN_EXTERNO === 'sim') {
+      for (const ip of ips) diz(`  Admin de fora da VPS:  https://${ip}:${e.PORT_ADMIN}/admin/`);
+      diz('  O navegador vai avisar que não conhece o certificado: escolha Avançado e\n  continue. A conexão é criptografada mesmo assim.');
+    }
+    diz(`  Se não abrir de fora, libere ${[p, e.ADMIN_EXTERNO === 'sim' && e.PORT_ADMIN].filter(Boolean).join(' e ')} (TCP) também no painel do\n  provedor da VPS e confira se o IP acima é o público.`);
   }
+  diz('  Para vincular o Telegram, abra o admin e toque em "Vincular Telegram".');
   diz('  Na área de trabalho: "Admin Gibiteca" e "Painel Gibiteca".');
 }
-async function telegram(casa) {
-  fecharTeclado();
-  const c = await new Promise((r) => spawn(noDe(casa), [path.join(casa, 'app', 'scripts', 'telegram-login.js')], { stdio: 'inherit', env: { ...process.env, GIBITECA_CASA: casa } }).on('close', r).on('error', () => r(1)));
-  if (c === 0) await reiniciar(casa); else aviso('O Telegram não foi conectado. Tente de novo pelo painel.');
-}
-
 /* ---------- painel ---------- */
 async function painel() {
   const reg = lerRegistro(); if (!reg) throw new Parar('A Gibiteca não está instalada.');
   const casa = reg.casa;
   for (;;) {
     const e = lerEnv(casa), porta = Number(e.PORT) || 3790, noAr = await nossa(porta);
-    diz(`\n  PAINEL GIBITECA ${reg.versao}\n  Situação: ${noAr ? 'no ar' : 'PARADA'} | porta ${porta} | Telegram ${e.TELEGRAM_SESSION ? 'conectado' : 'não conectado'}\n`);
-    diz('  1  Ver endereços\n  2  Reiniciar\n  3  Parar\n  4  Conectar o Telegram\n  5  Trocar a senha do admin');
-    diz(`  6  Admin de fora da VPS: ${e.ADMIN_EXTERNO === 'nao' ? 'bloqueado' : 'liberado'} (mudar)\n  7  Porta no firewall: ${e.FIREWALL === 'sim' ? 'liberada' : 'fechada'} (mudar)\n  8  Ver registro de erros\n  9  Desinstalar\n  0  Sair`);
+    diz(`\n  PAINEL GIBITECA ${reg.versao}\n  Situação: ${noAr ? 'no ar' : 'PARADA'} | porta ${porta}\n`);
+    diz('  1  Ver endereços\n  2  Reiniciar\n  3  Parar\n  5  Trocar a senha do admin');
+    diz(`  6  Admin de fora da VPS: ${e.ADMIN_EXTERNO === 'sim' ? 'liberado' : 'bloqueado'} (mudar)\n  7  Firewall do Windows: ${e.FIREWALL === 'sim' ? 'liberado' : 'fechado'} (mudar)\n  8  Ver registro de erros\n  9  Desinstalar\n  0  Sair`);
     const o = await perguntar('\nEscolha: ');
     try {
       if (o === '0' || o === '') return;
       else if (o === '1') resumo(casa);
       else if (o === '2') await reiniciar(casa);
       else if (o === '3') { await desligar(casa); ok('Parada. Ela volta quando o Windows reiniciar ou pela opção 2.'); }
-      else if (o === '4') await telegram(casa);
       else if (o === '5') { const s = await pedirSenha(); gravarEnv(casa, { ADMIN_SENHA: s.senha }); if (s.gerada) diz(`  Nova senha: ${s.senha}   <- anote agora`); await reiniciar(casa); }
       else if (o === '6') {
-        const abrir = e.ADMIN_EXTERNO === 'nao';
-        if (abrir && !await simNao('Sem HTTPS a senha do admin viaja sem proteção. Liberar mesmo assim?', false)) continue;
-        gravarEnv(casa, { ADMIN_EXTERNO: abrir ? 'sim' : 'nao' }); await reiniciar(casa);
-      } else if (o === '7') { const abrir = e.FIREWALL !== 'sim'; gravarEnv(casa, { FIREWALL: abrir ? 'sim' : 'nao' }); firewall(porta, abrir); if (!abrir) ok('Porta fechada'); }
+        const abrir = e.ADMIN_EXTERNO !== 'sim';
+        gravarEnv(casa, { ADMIN_EXTERNO: abrir ? 'sim' : 'nao', PORT_ADMIN: e.PORT_ADMIN || await portaAdmin(porta), ...(abrir ? { FIREWALL: 'sim' } : {}) });
+        abrirFirewall(casa); await reiniciar(casa); if (abrir) resumo(casa);
+      } else if (o === '7') { gravarEnv(casa, { FIREWALL: e.FIREWALL === 'sim' ? 'nao' : 'sim' }); abrirFirewall(casa); if (e.FIREWALL === 'sim') ok('Portas fechadas para fora'); }
       else if (o === '8') mostrarLog(casa, 40);
       else if (o === '9') { if (await desinstalar(casa)) return; }
     } catch (x) { aviso(x.message); }
@@ -327,7 +325,7 @@ async function desinstalar(casa) {
   if (!await simNao('Desinstalar a Gibiteca desta VPS?', false)) return false;
   const tudo = await perguntar('Digite APAGAR para apagar também prateleiras, capas e senha, ou Enter para guardar: ') === 'APAGAR';
   await desligar(casa);
-  rodar('schtasks.exe', ['/delete', '/tn', TAREFA, '/f']); firewall(0, false);
+  rodar('schtasks.exe', ['/delete', '/tn', TAREFA, '/f']); firewall('', false);
   for (const f of ['Painel Gibiteca.bat', 'Admin Gibiteca.url']) fs.rmSync(path.join(areaPublica, f), { force: true });
   fs.rmSync(registro, { force: true });
   for (const f of ['app', 'app.novo', 'app.antigo', 'painel.mjs']) await apagar(path.join(casa, f));

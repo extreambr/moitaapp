@@ -16,7 +16,9 @@ export function abrirStore(pasta) {
     catch (e) { throw new Error(`Não consegui ler ${arquivo} (${e.message}). Há uma cópia em ${arquivo}.bak`); }
   }
 
+  let adiar = false;
   function gravar() {
+    if (adiar) return;
     db.atualizadoEm = new Date().toISOString();
     const tmp = arquivo + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(db, null, 1));
@@ -44,6 +46,7 @@ export function abrirStore(pasta) {
   const apagarCapa = (nome) => { if (nome) fs.rmSync(path.join(pasta, 'capas', nome), { force: true }); };
 
   return {
+    juntar(f) { adiar = true; try { f(); } finally { adiar = false; gravar(); } }, // várias mudanças, uma gravação
     pastaCapas: path.join(pasta, 'capas'),
     tudo: () => db,
     item,
