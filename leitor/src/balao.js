@@ -1,7 +1,8 @@
 // Acha o balão de fala que contém o ponto tocado, só olhando os pixels (sem internet, sem IA).
 // Ideia: pega a cor de fundo ao redor do toque, espalha essa cor até o contorno do balão,
 // preenche as letras e confere se o resultado parece um balão (tamanho, forma e texto dentro).
-export function acharBalao(img, px, py, rapido) { // rapido: na varredura da página, gasta menos com o que não é balão
+// mem: na varredura da página inteira, guarda o que já foi calculado para cada cor e as regiões já descartadas
+export function acharBalao(img, px, py, mem) {
   const { data, width: w, height: h } = img;
   px = Math.round(px); py = Math.round(py);
   if (px < 0 || py < 0 || px >= w || py >= h) return null;
@@ -17,14 +18,15 @@ export function acharBalao(img, px, py, rapido) { // rapido: na varredura da pá
   }
   const total = (x1 - x0 + 1) * (y1 - y0 + 1);
   const cores = [...caixas.values()].sort((a, b) => b[0] - a[0]).slice(0, 3).filter((c, i) => !i || c[0] > total * 0.12);
-  for (const T of rapido ? [46] : [46, 24]) for (const m of rapido ? cores.slice(0, 2) : cores) { // em texto denso a cor mais comum pode ser a da letra: tenta também a segunda
-    const b = tentarCor(img, m, T, px, py, x0, x1, y0, y1, rapido);
+  for (const T of [46, 24]) for (const m of mem ? cores.slice(0, 2) : cores) { // em texto denso a cor mais comum pode ser a da letra: tenta também a segunda
+    const b = tentarCor(img, m, T, px, py, x0, x1, y0, y1, mem);
     if (b) return b;
   }
   return null;
 }
 
-function tentarCor({ data, width: w, height: h }, m, T, px, py, x0, x1, y0, y1, rapido) {
+function tentarCor({ data, width: w, height: h }, m, T, px, py, x0, x1, y0, y1, mem) {
+  if (mem) return tentarComMemoria({ data, width: w, height: h }, m, T, px, py, x0, x1, y0, y1, mem);
   const N = w * h;
   const cr = m[1] / m[0], cg = m[2] / m[0], cb = m[3] / m[0]; // T: tolerância de cor; a menor separa legenda clara de fundo claro
 
@@ -33,7 +35,7 @@ function tentarCor({ data, width: w, height: h }, m, T, px, py, x0, x1, y0, y1, 
     base[i] = Math.abs(data[j] - cr) < T && Math.abs(data[j + 1] - cg) < T && Math.abs(data[j + 2] - cb) < T ? 1 : 0;
 
   // contorno falhado deixa a cor vazar: repete engrossando os traços até fechar
-  for (const r of rapido ? [0, 2] : T > 30 ? [0, 1, 2, 3, 5] : [0, 1]) {
+  for (const r of T > 30 ? [0, 1, 2, 3, 5] : [0, 1]) {
     let livre = r ? encolher(base, w, h, r) : base;
     let reg = null;
     for (let t = 0; t < 8; t++) { // o miolo de um "a" ou "o" também tem a cor do fundo: pula e tenta o vizinho
@@ -49,6 +51,38 @@ function tentarCor({ data, width: w, height: h }, m, T, px, py, x0, x1, y0, y1, 
     if (r) recuperar(reg, base, w, h, r);
     const b = conferir(reg, w, h, px, py, data, T < 30);
     if (b !== 'forma') return b; // fechou direito: ou é balão ou não é. Forma estranha: tenta engrossar mais
+  }
+  return null;
+}
+
+// Igual a tentarCor, mas com a cor arredondada, para um cálculo servir a todos os pontos de mesmo fundo
+function tentarComMemoria({ data, width: w, height: h }, m, T, px, py, x0, x1, y0, y1, mem) {
+  const N = w * h, P = 16, q = [1, 2, 3].map((k) => Math.round(m[k] / m[0] / P)), chave = `${T},${q}`;
+  const luz = (q[0] * 3 + q[1] * 6 + q[2]) * P / 10; if (luz > 48 && luz < 100) return null; // meio-tom escuro nunca é papel
+  let c = mem.get(chave);
+  if (!c) {
+    const [A, B, C] = q.map((v) => Uint8Array.from({ length: 256 }, (_, i) => (Math.abs(i - v * P) < T ? 1 : 0))), base = new Uint8Array(N);
+    for (let i = 0, j = 0; i < N; i++, j += 4) base[i] = A[data[j]] & B[data[j + 1]] & C[data[j + 2]];
+    mem.set(chave, c = { base, raios: new Map() });
+  }
+  for (const r of T > 30 ? [0, 1, 2, 3, 5] : [0, 1]) {
+    let g = c.raios.get(r); if (!g) c.raios.set(r, g = { livre: r ? encolher(c.base, w, h, r) : c.base.slice(), fim: new Uint8Array(N) }); // fim: 1 = tenta engrossar mais, 2 = não é balão
+    let reg = null, s;
+    for (let t = 0; t < 8; t++) {
+      s = semente(g.livre, w, px, py, x0, x1, y0, y1);
+      if (s < 0 || g.fim[s]) break;
+      const cont = { n: 0, fim: g.fim }; reg = espalhar(g.livre, w, h, s, N * 0.4, cont);
+      if (!reg || cont.n > N * 0.0006) break;
+      for (const i of cont.pilha) g.livre[i] = 0;
+      reg = null;
+    }
+    if (s >= 0 && g.fim[s] === 2) return null;
+    if (!reg) continue;
+    const pontos = reg.pontos; if (r) recuperarPerto(reg, c.base, w, h, r, pontos);
+    const b = conferir(reg, w, h, s % w, (s / w) | 0, data, T < 30, { pontos, r }); // confere a partir da região, não do ponto: vale para qualquer outro ponto dela
+    if (b && b !== 'forma') return b;
+    for (const i of pontos) g.fim[i] = b ? 1 : 2;
+    if (!b) return null;
   }
   return null;
 }
@@ -74,6 +108,7 @@ function encolher(m, w, h, r) {
   return b;
 }
 function espalhar(m, w, h, s, limite, cont) {
+  if (cont.fim) return espalharAnotando(m, w, h, s, limite, cont);
   const reg = new Uint8Array(m.length), pilha = [s]; reg[s] = 1;
   let n = 0, lados = 0;
   while (pilha.length) {
@@ -88,6 +123,23 @@ function espalhar(m, w, h, s, limite, cont) {
   cont.n = n;
   return lados & (lados - 1) ? null : reg; // encostou em dois lados da página: é margem, não balão
 }
+// anota as regiões grandes demais, para o próximo ponto que cair nelas nem começar
+function espalharAnotando(m, w, h, s, limite, cont) {
+  const reg = new Uint8Array(m.length), p = [s]; reg[s] = 1; let lados = 0, ruim = false;
+  for (let k = 0; k < p.length; k++) {
+    const i = p[k], x = i % w, y = (i - x) / w;
+    if (cont.fim[i]) { ruim = true; break; }
+    if (x === 0) lados |= 1; if (x === w - 1) lados |= 2; if (y === 0) lados |= 4; if (y === h - 1) lados |= 8;
+    if (k >= limite || lados & (lados - 1)) { ruim = true; break; }
+    if (x > 0 && m[i - 1] && !reg[i - 1]) { reg[i - 1] = 1; p.push(i - 1); }
+    if (x < w - 1 && m[i + 1] && !reg[i + 1]) { reg[i + 1] = 1; p.push(i + 1); }
+    if (y > 0 && m[i - w] && !reg[i - w]) { reg[i - w] = 1; p.push(i - w); }
+    if (y < h - 1 && m[i + w] && !reg[i + w]) { reg[i + w] = 1; p.push(i + w); }
+  }
+  cont.n = p.length; cont.pilha = p;
+  if (ruim) { for (const i of p) cont.fim[i] = 1; return null; }
+  reg.pontos = p; return reg;
+}
 function recuperar(reg, base, w, h, r) {
   for (let k = 0; k < r; k++) {
     const novos = [];
@@ -96,9 +148,24 @@ function recuperar(reg, base, w, h, r) {
     for (const i of novos) reg[i] = 1;
   }
 }
-function conferir(reg, w, h, px, py, data, soLegenda) {
+// o mesmo que recuperar, andando só pela beirada da região
+function recuperarPerto(reg, base, w, h, r, pontos) {
+  let beira = pontos;
+  for (let k = 0; k < r; k++) {
+    const novos = [];
+    for (const i of beira) for (const v of [i - 1, i + 1, i - w, i + w]) {
+      const x = v % w; if (v < w || v >= (h - 1) * w || x === 0 || x === w - 1 || reg[v] || !base[v]) continue;
+      reg[v] = 1; novos.push(v);
+    }
+    beira = novos;
+  }
+}
+function conferir(reg, w, h, px, py, data, soLegenda, area) { // area: os pontos da região, se já forem conhecidos
   let x0 = w, x1 = -1, y0 = h, y1 = -1;
-  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) if (reg[i]) {
+  if (area) {
+    for (const i of area.pontos) { const x = i % w, y = (i - x) / w; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    x0 = Math.max(0, x0 - area.r); y0 = Math.max(0, y0 - area.r); x1 = Math.min(w - 1, x1 + area.r); y1 = Math.min(h - 1, y1 + area.r);
+  } else for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) if (reg[i]) {
     if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
   }
   const bw = x1 - x0 + 3, bh = y1 - y0 + 3; // uma borda vazia em volta
@@ -121,6 +188,8 @@ function conferir(reg, w, h, px, py, data, soLegenda) {
   };
   preencher(0, 2);
   for (let i = 0; i < c.length; i++) if (c[i] === 0) { const n = preencher(i, 3); furos.push([...caixa, n]); }
+  if (area && !temEscrita(furos.filter((f) => f[4] > 3), true)) // nenhuma linha de letras: nem precisa separar. Letras coladas em um fundo cheio podem se soltar com outro ajuste
+    return furos.filter((f) => f[4] > 40).length >= 2 && furos.length < 12 && bw * bh < w * h * 0.1 && c.reduce((n, v) => n + (v !== 2), 0) > (bw - 2) * (bh - 2) * 0.8 ? 'forma' : null;
   const tx = px - x0 + 1, ty = py - y0 + 1; // o toque precisa ter sido dentro
   if (tx < 0 || ty < 0 || tx >= bw || ty >= bh || c[ty * bw + tx] === 2) return null;
 

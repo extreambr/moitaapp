@@ -395,7 +395,7 @@ const leitura = new Leitura($('palco'), {
 async function ler(l) {
   await tentar(async () => {
     const livro = await abrirLivro(await B.lerArquivo(l.id), l.formato);
-    lendo = l; l.total = livro.total; $('nomeLivro').textContent = l.titulo;
+    lendo = l; leitura.ordens = l.ordens ||= {}; l.total = livro.total; $('nomeLivro').textContent = l.titulo;
     const r = $('regua'); r.max = l.total; r.disabled = l.total < 2; r.style.direction = conf.direitaEsquerda ? 'rtl' : '';
     $('leitor').hidden = false; $('leitor').classList.add('imersivo'); document.body.style.overflow = 'hidden'; marcarVolta();
     leitura.ligado = conf.balao; leitura.quadros = conf.quadro; leitura.qualidade = conf.qualidade; leitura.abrir(livro, l.pagina, conf.direitaEsquerda);
@@ -404,6 +404,7 @@ async function ler(l) {
   });
 }
 function fecharLeitor() {
+  fecharOrdem();
   leitura.fechar(); lendo = null; $('leitor').hidden = true; document.body.style.overflow = ''; $('toast').textContent = '';
   window.AppAndroid?.tela(false); trava?.release?.().catch(() => {}); trava = null; desenhar();
 }
@@ -414,10 +415,54 @@ $('voltar').onclick = () => history.back();
 $('opcoesLivro').onclick = () => {
   const refaz = () => { leitura.ligado = conf.balao; leitura.quadros = conf.quadro; leitura.qualidade = conf.qualidade; leitura.fecharBalao(); if (leitura.quadro) leitura.sairQuadro(); leitura.dir = conf.direitaEsquerda ? -1 : 1; leitura.paginas.forEach((p) => { if (p.tela) leitura.preparar(p); }); leitura.pintar(); $('regua').style.direction = conf.direitaEsquerda ? 'rtl' : ''; };
   abrirFolha(el('h2', { textContent: 'Leitura' }), chaveLiga('Ampliar o balão com um toque', 'balao', refaz), chaveLiga('Ampliar o quadro com um toque', 'quadro', refaz), chaveLiga('Ler da direita para a esquerda (mangá)', 'direitaEsquerda', refaz), campoQualidade(refaz),
+    conf.balao ? el('div', { className: 'pe' }, bt('Ajustar ordem dos balões', 'contorno', () => { folha.close(); setTimeout(ajustarOrdem, 60); })) : null,
     el('p', { className: 'nota', textContent: 'Toque no topo da tela para ver estes controles. Balão ou quadro que não abre com um toque? Segure o dedo no lugar ou use a pinça para dar zoom.' }), el('div', { className: 'pe' }, bt('Fechar', 'cheio', () => folha.close())));
 };
+/* ordem dos balões ajustada à mão: toca neles na sequência certa; os que não forem tocados continuam depois */
+let ordem = null; // { p, l: balões, escolhidos: balões já tocados }
+function fecharOrdem() { if (!ordem) return; ordem = null; $('ordem').hidden = true; $('ordemPagina').replaceChildren(); $('leitor').classList.remove('ordenando'); if (leitura.livro) { leitura.zerar(); leitura.pintar(); } }
+const DICA_ORDEM = 'Toque nos balões na ordem de leitura.';
+async function ajustarOrdem() {
+  const p = leitura.atual; if (!lendo || !p?.tela) return;
+  $('leitor').classList.add('imersivo', 'ordenando'); leitura.mostrarInteira();
+  const o = ordem = { p, l: null, escolhidos: [] };
+  $('ordem').hidden = false; $('ordemSalva').disabled = $('ordemAuto').disabled = true; $('ordemTexto').textContent = 'Procurando os balões da página…';
+  const l = await p.baloes; if (ordem !== o) return;
+  o.l = [...(l || [])]; $('ordemAuto').disabled = !lendo.ordens[p.i];
+  desenharOrdem(); if (!o.l.length) $('ordemTexto').textContent = 'Não achei balões sozinho. Toque em cada um, na ordem de leitura.';
+}
+const naOrdem = (o) => [...o.escolhidos, ...o.l.filter((b) => !o.escolhidos.includes(b))];
+const centroDe = (b, p) => [(b.x + b.texto.x + b.texto.w / 2) / p.aw, (b.y + b.texto.y + b.texto.h / 2) / p.ah];
+function desenharOrdem() {
+  const { p, escolhidos } = ordem, r = p.tela.getBoundingClientRect(), R = $('ordem').getBoundingClientRect(), k = r.width / p.aw;
+  $('ordemPagina').replaceChildren(...naOrdem(ordem).map((b, i) => {
+    const e = el('div', { className: `ordemBalao${escolhidos.includes(b) ? ' foi' : ''}` }, el('b', { textContent: i + 1 }));
+    Object.assign(e.style, { left: `${r.left - R.left + b.x * k}px`, top: `${r.top - R.top + b.y * k}px`, width: `${b.w * k}px`, height: `${b.h * k}px` }); return e;
+  }));
+  $('ordemSalva').disabled = !escolhidos.length;
+  $('ordemTexto').textContent = escolhidos.length ? `${escolhidos.length} de ${ordem.l.length} na ordem. Toque de novo para tirar.` : DICA_ORDEM;
+}
+$('ordemPagina').onclick = (e) => tentar(async () => {
+  const o = ordem; if (!o?.l) return;
+  const { p } = o, r = p.tela.getBoundingClientRect(), u = (e.clientX - r.left) / r.width, v = (e.clientY - r.top) / r.height; if (u < 0 || v < 0 || u > 1 || v > 1) return;
+  const x = u * p.aw, y = v * p.ah, folga = p.aw * 0.012;
+  let b = o.l.filter((q) => x >= q.x - folga && x <= q.x + q.w + folga && y >= q.y - folga && y <= q.y + q.h + folga).sort((a, c) => a.w * a.h - c.w * c.h)[0];
+  if (!b) { b = await leitura.balaoEm(p, u, v); if (ordem !== o) return; if (!b) { $('ordemTexto').textContent = 'Não achei um balão aí. Toque bem no texto dele.'; return; } o.l.push(b); }
+  if (o.escolhidos.includes(b)) o.escolhidos = o.escolhidos.filter((q) => q !== b); else o.escolhidos.push(b);
+  desenharOrdem();
+});
+$('ordemSai').onclick = fecharOrdem;
+$('ordemSalva').onclick = () => tentar(async () => {
+  const { p } = ordem; lendo.ordens[p.i] = naOrdem(ordem).map((b) => centroDe(b, p)); leitura.relistar(p);
+  await B.gravar('livros', lendo); fecharOrdem(); toast('Ordem salva para esta página');
+});
+$('ordemAuto').onclick = () => tentar(async () => {
+  const { p } = ordem; delete lendo.ordens[p.i]; leitura.relistar(p); await B.gravar('livros', lendo); fecharOrdem(); toast('Esta página voltou à ordem automática');
+});
+addEventListener('resize', () => { if (ordem?.l) { leitura.mostrarInteira(); desenharOrdem(); } });
 addEventListener('keydown', (e) => {
   if (!lendo || folha.open || $('tour')) return;
+  if (ordem) { if (e.key === 'Escape') fecharOrdem(); return; }
   if (e.key === 'ArrowRight') leitura.virar(leitura.dir); else if (e.key === 'ArrowLeft') leitura.virar(-leitura.dir); else if (e.key === ' ') { e.preventDefault(); leitura.virar(1); } else if (e.key === 'Escape') history.back();
 });
 
@@ -426,12 +471,15 @@ let voltas = 0;
 function marcarVolta() { voltas++; history.pushState({ v: voltas }, ''); }
 addEventListener('popstate', () => {
   voltas = Math.max(0, voltas - 1);
+  if (aIgnorar) { aIgnorar--; return; }
   if (folha.open) { folha.dataset.volta = 1; folha.close(); return; }
+  if (ordem) { fecharOrdem(); marcarVolta(); return; }
   if (lendo) { if (leitura.balao || leitura.quadro) { if (leitura.balao) leitura.fecharBalao(); else leitura.sairQuadro(); marcarVolta(); return; } fecharLeitor(); return; }
   if (caminho.length) { caminho = caminho.slice(0, -1); desenhar(); }
 });
 folha.addEventListener('close', () => { fichaAtual = null; excluindo = null; if (folha.dataset.volta) delete folha.dataset.volta; else if (voltas) { ignorar(); } });
-function ignorar() { const f = (e) => { e.stopImmediatePropagation(); voltas = Math.max(0, voltas - 1); removeEventListener('popstate', f, true); }; addEventListener('popstate', f, true); history.back(); }
+let aIgnorar = 0; // voltas pedidas pelo próprio app (ao fechar um painel): não são o botão Voltar
+function ignorar() { aIgnorar++; history.back(); }
 
 /* ---------- filtros e início ---------- */
 const filtro = (k, outro) => () => tentar(async () => { conf[k] = !conf[k]; if (!conf[k] && !conf[outro]) conf[outro] = true; desenhar(); await salvarConf(); });

@@ -19,9 +19,10 @@ function criar() {
     return new Promise((ok) => { const k = ++n; espera.set(k, { ok, m }); w.postMessage({ ...m, n: k }); });
   };
 }
-const toques = criar(), cenas = criar();
+const toques = criar(), cenas = criar(), listas = criar(); // listas: todos os balões da página, a mais demorada
 export function pedir(m) {
   if (m.tipo === 'cenas') return cenas(m);
-  if (['pagina', 'soltar', 'esquecer'].includes(m.tipo)) cenas(m);
+  if (m.tipo === 'lista') return listas(m);
+  if (['pagina', 'soltar', 'esquecer'].includes(m.tipo)) { cenas(m); listas(m); }
   return toques(m);
 }

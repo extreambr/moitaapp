@@ -1,105 +1,91 @@
-// Passar de um balão ao outro: acha o próximo na ordem de leitura sem varrer a página inteira.
+// Todos os balões de uma página, já na ordem de leitura.
 import { acharBalao } from './balao.js';
 
-// Onde há texto: manchas do tamanho de letra (bem diferentes da vizinhança), juntadas em blocos.
-function blocosDeTexto({ data: d, width: w, height: h }) {
-  const N = w * h, g = new Uint8Array(N), soma = new Int32Array((w + 1) * (h + 1)), r = Math.max(4, Math.round(w * 0.012));
-  for (let y = 0; y < h; y++) for (let x = 0, s = 0; x < w; x++) { const i = y * w + x; g[i] = (d[i * 4] * 3 + d[i * 4 + 1] * 6 + d[i * 4 + 2]) / 10; s += g[i]; soma[(y + 1) * (w + 1) + x + 1] = soma[y * (w + 1) + x + 1] + s; }
-  const tinta = new Uint8Array(N);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const x0 = x > r ? x - r : 0, x1 = x + r < w ? x + r + 1 : w, y0 = y > r ? y - r : 0, y1 = y + r < h ? y + r + 1 : h;
-    const m = (soma[y1 * (w + 1) + x1] - soma[y0 * (w + 1) + x1] - soma[y1 * (w + 1) + x0] + soma[y0 * (w + 1) + x0]) / ((x1 - x0) * (y1 - y0));
-    const v = g[y * w + x] - m; tinta[y * w + x] = v < -45 ? 1 : v > 45 ? 3 : 0; // 1 = letra escura, 3 = letra clara
+// Fundo liso com traços bem diferentes dele por perto: só aí vale a pena procurar
+function parecePapel({ data: d, width: w, height: h }, cx, cy, R) {
+  const x0 = Math.max(0, cx - R), x1 = Math.min(w - 1, cx + R), y0 = Math.max(0, cy - R), y1 = Math.min(h - 1, cy + R);
+  const n = new Uint16Array(512); let total = 0, maior = 0, k = 0;
+  for (let y = y0; y <= y1; y += 2) for (let x = x0; x <= x1; x += 2) {
+    const i = (y * w + x) * 4, q = (d[i] >> 5) << 6 | (d[i + 1] >> 5) << 3 | d[i + 2] >> 5;
+    total++; if (++n[q] > maior) { maior = n[q]; k = q; }
   }
-  const letras = [], pilha = new Int32Array(N);
-  for (let s = 0; s < N; s++) {
-    const cor = tinta[s]; if (cor !== 1 && cor !== 3) continue;
-    let topo = 0, n = 0, a = w, b = h, c = 0, e = 0; pilha[topo++] = s; tinta[s] = 0;
-    while (topo) {
-      const i = pilha[--topo], x = i % w, y = (i - x) / w; n++;
-      if (x < a) a = x; if (x > c) c = x; if (y < b) b = y; if (y > e) e = y;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = x + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < w && Y < h && tinta[Y * w + X] === cor) { tinta[Y * w + X] = 0; pilha[topo++] = Y * w + X; } }
-    }
-    const lw = c - a + 1, lh = e - b + 1;
-    if (n >= 6 && lh >= h * 0.005 && lh <= h * 0.045 && lw <= w * 0.12 && lw <= lh * 7) letras.push({ a, b, c, e, cor });
+  if (maior < total * 0.25) return false;
+  const r = (k >> 6) * 32 + 16, g = ((k >> 3) & 7) * 32 + 16, b = (k & 7) * 32 + 16; let fora = 0;
+  for (let y = y0; y <= y1; y += 2) for (let x = x0; x <= x1; x += 2) {
+    const i = (y * w + x) * 4; if (Math.abs(d[i] - r) + Math.abs(d[i + 1] - g) + Math.abs(d[i + 2] - b) > 200) fora++;
   }
-  letras.sort((p, q) => p.b - q.b || p.a - q.a);
-  const pai = letras.map((_, i) => i), raiz = (i) => { while (pai[i] !== i) i = pai[i] = pai[pai[i]]; return i; };
-  for (let i = 0; i < letras.length; i++) {
-    const p = letras[i], ph = p.e - p.b + 1;
-    for (let j = i + 1; j < letras.length && letras[j].b <= p.e + ph; j++) {
-      const q = letras[j], m = Math.max(ph, q.e - q.b + 1), dx = Math.max(q.a - p.c, p.a - q.c), dy = Math.max(q.b - p.e, p.b - q.e);
-      if (q.cor === p.cor && ((dx < m * 0.9 && dy < 0) || (dx < 0 && dy < m * 0.8))) pai[raiz(j)] = raiz(i);
-    }
-  }
-  const blocos = new Map();
-  letras.forEach((p, i) => { const k = raiz(i), t = blocos.get(k); if (!t) blocos.set(k, { ...p, n: 1, h: p.e - p.b + 1 }); else { t.a = Math.min(t.a, p.a); t.b = Math.min(t.b, p.b); t.c = Math.max(t.c, p.c); t.e = Math.max(t.e, p.e); t.n++; } });
-  return [...blocos.values()].filter((t) => t.n >= 3 || (t.n === 2 && t.c - t.a > t.h * 2));
-}
-const dentro = (b, x, y) => { const i = x - b.x, j = y - b.y; return i >= 0 && j >= 0 && i < b.w && j < b.h && b.mascara[j * b.w + i] === 1; };
-const lido = (b, x, y) => x >= b.x + b.texto.x && x <= b.x + b.texto.x + b.texto.w && y >= b.y + b.texto.y && y <= b.y + b.texto.y + b.texto.h;
-const comum = (a, b) => (Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y))) / Math.min(a.w * a.h, b.w * b.h);
-
-/** Ordem de leitura de caixas {x,y,w,h}: quadro a quadro; dentro dele, por linhas (mangá: da direita para a esquerda). */
-function emOrdem(caixas, quadros, direitaEsquerda) {
-  const grupos = new Map(); // fora de qualquer quadro: entra antes do primeiro quadro que fica mais abaixo
-  for (const c of caixas) {
-    const x = c.x + c.w / 2, y = c.y + c.h / 2;
-    let k = quadros.findIndex((q) => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h);
-    if (k < 0) { const depois = quadros.findIndex((q) => q.y + q.h / 2 > y); k = depois < 0 ? quadros.length : depois - 0.5; }
-    if (!grupos.has(k)) grupos.set(k, []);
-    grupos.get(k).push(c);
-  }
-  return [...grupos.keys()].sort((a, b) => a - b).flatMap((k) => {
-    const resto = grupos.get(k).sort((a, b) => a.y - b.y || a.x - b.x), saida = [];
-    while (resto.length) {
-      const t = resto[0], linha = resto.filter((c) => c.y < t.y + t.h * 0.6);
-      linha.sort((a, b) => (a.x - b.x) * (direitaEsquerda ? -1 : 1));
-      saida.push(...linha); for (const c of linha) resto.splice(resto.indexOf(c), 1);
-    }
-    return saida;
-  });
+  return fora >= total * 0.05;
 }
 
-/** Lugares da página onde há texto. Calcula uma vez por página. */
-export function prepararVarredura(img) {
-  const blocos = blocosDeTexto(img).sort((a, b) => b.n - a.n).slice(0, 130);
-  return { blocos: blocos.map((t) => ({ x: t.a, y: t.b, w: t.c - t.a + 1, h: t.e - t.b + 1, letra: t.h, n: t.n, nada: false, balao: null })) };
-}
-
-// o fundo de um balão é claro (ou preto); um meio-tom escuro é parede, céu de noite, prédio
-function papel({ data: d, width: w }, b) {
-  const luz = [];
-  for (let y = 0; y < b.h; y += 3) for (let x = 0; x < b.w; x += 3) if (b.mascara[y * b.w + x] === 1) { const i = ((y + b.y) * w + x + b.x) * 4; luz.push((d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10); }
-  luz.sort((a, c) => a - c);
-  const m = luz[luz.length >> 1];
-  return m > 110 || m < 40;
-}
-
-// o meio do texto e, se o toque cair em cima de uma letra, um pouco acima e abaixo
-function tentar(img, t) {
-  const x = Math.round(t.x + t.w / 2), p = (v) => Math.min(img.height - 1, Math.max(0, Math.round(v)));
-  for (const y of [p(t.y + t.h / 2), p(t.y - t.letra * 0.5), p(t.y + t.h + t.letra * 0.5)]) {
-    const b = acharBalao(img, x, y, true); if (b) return b;
+// Num toque a pessoa já escolheu o balão; aqui é preciso separar de rosto, janela de prédio e céu estrelado
+function falaMesmo({ data: d, width: w, height: h }, b) {
+  const L = (x, y) => { const i = (y * w + x) * 4; return (d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10; };
+  const luz = []; let menor = 255, n = 0;
+  for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.mascara[y * b.w + x] === 1) { n++; if (x % 3 === 0 && y % 3 === 0) { const X = x + b.x, Y = y + b.y, i = (Y * w + X) * 4; luz.push([L(X, Y), Math.min(d[i], d[i + 1], d[i + 2])]); } }
+  if (!luz.length) return false;
+  luz.sort((a, c) => a[0] - c[0]); const papel = luz[luz.length >> 1][0]; menor = luz[luz.length >> 1][1];
+  if (papel >= 40 && papel <= 110) return false;
+  // letras: manchas do lado oposto do papel (escuras no claro, claras no escuro)
+  const T = b.texto, visto = new Uint8Array(T.w * T.h); let letras = 0, tinta = 0, avesso = 0;
+  const e = (x, y) => { const v = L(b.x + T.x + x, b.y + T.y + y) - papel; return papel > 110 ? v < -60 : v > 60; };
+  for (let y = 0; y < T.h; y++) for (let x = 0; x < T.w; x++) {
+    const X = b.x + T.x + x, Y = b.y + T.y + y; if (X < 0 || Y < 0 || X >= w || Y >= h) { visto[y * T.w + x] = 1; continue; }
+    if (papel > 110 && papel < 225 && L(X, Y) > papel + 15) avesso++;
   }
-  return null;
+  for (let s = 0; s < visto.length; s++) {
+    if (visto[s] || !e(s % T.w, (s / T.w) | 0)) continue;
+    const p = [s]; visto[s] = 1; let k = 0;
+    while (p.length) { const i = p.pop(), x = i % T.w, y = (i - x) / T.w; k++;
+      for (const [X, Y] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) if (X >= 0 && Y >= 0 && X < T.w && Y < T.h && !visto[Y * T.w + X] && e(X, Y)) { visto[Y * T.w + X] = 1; p.push(Y * T.w + X); } }
+    if (k > 3) { letras++; tinta += k; }
+  }
+  if (!letras || avesso > tinta) return false;
+  if (papel < 40) return b.w * b.h < w * h * 0.12 && letras >= 5;
+  return menor > 200 || n > (b.w - 2) * (b.h - 2) * 0.9 || letras >= 7; // papel colorido: caixa de legenda ou bastante letra
+}
+
+const sobre = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+export const mesmoBalao = (a, b) => sobre(a, b) / Math.min(a.w * a.h, b.w * b.h) > 0.6;
+
+export function acharTodos(img) {
+  const { width: w, height: h } = img, passo = w > h ? h / 48 : w / 34, R = Math.max(8, Math.round(w * 0.02)), l = [], mem = new Map();
+  for (let y = passo / 2; y < h; y += passo) for (let x = passo / 2; x < w; x += passo) {
+    const px = Math.round(x), py = Math.round(y);
+    if (l.some((b) => px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) || !parecePapel(img, px, py, R)) continue;
+    const b = acharBalao(img, px, py, mem);
+    if (b && falaMesmo(img, b) && !l.some((o) => mesmoBalao(o, b))) l.push(b);
+  }
+  return l;
 }
 
 /**
- * O balão seguinte a `atual` (ou o primeiro, se não houver). `vistos`: os já mostrados.
- * Devolve null quando não há mais nenhum na página.
+ * Quadro a quadro; dentro do quadro, o mais alto primeiro, dando preferência a quem está do lado em que a leitura começa.
+ * Uma nota única por balão: a ordem não muda conforme o balão em que a pessoa está.
  */
-export function proximoBalao(img, v, quadros, direitaEsquerda, atual, vistos = []) {
-  const marco = atual && { x: atual.x + atual.texto.x, y: atual.y + atual.texto.y, w: atual.texto.w, h: atual.texto.h, marco: true };
-  const meio = (t) => [Math.round(t.x + t.w / 2), Math.round(t.y + t.h / 2)];
-  const fila = emOrdem(marco ? [marco, ...v.blocos.filter((t) => !dentro(atual, ...meio(t)))] : v.blocos, quadros, direitaEsquerda);
-  const ja = atual ? [atual, ...vistos] : vistos;
-  for (const t of fila.slice(marco ? fila.indexOf(marco) + 1 : 0)) {
-    if (t.nada || ja.some((b) => dentro(b, ...meio(t)))) continue;
-    t.balao ??= tentar(img, t);
-    // só vale se o que ele leu como texto tem mesmo cara de texto (rosto e janela de prédio enganam o toque)
-    if (!t.balao || !papel(img, t.balao) || v.blocos.reduce((s, o) => s + (lido(t.balao, ...meio(o)) ? o.n : 0), 0) < 5) { t.nada = true; continue; }
-    if (!ja.some((b) => comum(b, t.balao) > 0.6)) return t.balao;
-  }
-  return null;
+export function ordenarBaloes(l, quadros, direitaEsquerda, w, h) {
+  const nota = (b) => {
+    const t = { x: b.x + b.texto.x, y: b.y + b.texto.y, w: b.texto.w, h: b.texto.h };
+    let q = -1, maior = 0; // o balão pode invadir o quadro vizinho: vale o quadro onde está a maior parte do texto
+    quadros.forEach((o, i) => { const s = sobre(t, o); if (s > maior) { maior = s; q = i; } });
+    if (q < 0) { const depois = quadros.findIndex((o) => o.y + o.h / 2 > t.y + t.h / 2); q = depois < 0 ? quadros.length : depois - 0.5; }
+    const lado = direitaEsquerda ? w - t.x - t.w : t.x;
+    return [q, t.y + lado * 0.25];
+  };
+  if (!quadros.length) return porEspacos(l, direitaEsquerda);
+  return l.map((b) => [b, nota(b)]).sort(([, a], [, b]) => a[0] - b[0] || a[1] - b[1]).map(([b]) => b);
+}
+
+// Página sem quadros reconhecidos (moldura inclinada, arte única): separa pelo maior espaço vazio entre os balões,
+// dando mais peso ao espaço entre uma faixa e a de baixo do que ao espaço entre colunas.
+function porEspacos(l, direitaEsquerda) {
+  if (l.length < 2) return l;
+  const corte = (ini, tam) => {
+    const s = [...l].sort((a, b) => a[ini] - b[ini]); let fim = s[0][ini] + s[0][tam], melhor = null;
+    for (let i = 1; i < s.length; i++) { const v = s[i][ini] - fim; if (v > 0 && (!melhor || v > melhor.v)) melhor = { v, a: s.slice(0, i), b: s.slice(i) }; fim = Math.max(fim, s[i][ini] + s[i][tam]); }
+    return melhor;
+  };
+  const f = corte('y', 'h'), c = corte('x', 'w');
+  if (!f && !c) return [...l].sort((a, b) => a.y - b.y || a.x - b.x);
+  const g = f && (!c || f.v * 3 >= c.v) ? [f.a, f.b] : direitaEsquerda ? [c.b, c.a] : [c.a, c.b];
+  return [...porEspacos(g[0], direitaEsquerda), ...porEspacos(g[1], direitaEsquerda)];
 }

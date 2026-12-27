@@ -1,5 +1,6 @@
 // Tela de leitura: virar página, pinça, e o zoom no balão com um toque.
 import { pedir } from './detector.js';
+import { mesmoBalao } from './baloes.js';
 
 const LADO_ANALISE = 1100;
 const reduz = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -34,17 +35,17 @@ export class Leitura {
     for (const p of this.paginas.values()) this.soltar(p);
     this.paginas.clear(); if (this.livro) pedir({ tipo: 'esquecer' }); this.vez = (this.vez || 0) + 1; this.livro?.fechar(); this.livro = null;
   }
-  soltar(p) { p.morta = true; if (p.chave) pedir({ tipo: 'soltar', chave: p.chave }); p.el.remove(); if (p.tela) p.tela.width = p.tela.height = 0; p.tela = p.cenas = null; }
+  soltar(p) { p.morta = true; p.pronta?.([]); p.pronta = null; if (p.chave) pedir({ tipo: 'soltar', chave: p.chave }); p.el.remove(); if (p.tela) p.tela.width = p.tela.height = 0; p.tela = p.cenas = null; }
 
   vai(i) {
     this.i = lim(i, 0, this.livro.total - 1); this.dx = 0;
     for (const [k, p] of this.paginas) if (Math.abs(k - this.i) > 1) { this.soltar(p); this.paginas.delete(k); }
     this.carregar(this.i).then(() => { if (this.livro) { this.carregar(this.i + 1); this.carregar(this.i - 1); } });
-    this.zerar(); this.retomarCenas(); this.pintar(); this.aoMudar(this.i);
+    this.zerar(); this.retomarCenas(); this.pintar(); this.aoMudar(this.i); this.listar();
   }
   async carregar(i) {
     if (!this.livro || i < 0 || i >= this.livro.total || this.paginas.has(i)) return;
-    const livro = this.livro, p = { el: document.createElement('div'), tela: null };
+    const livro = this.livro, p = { i, el: document.createElement('div'), tela: null };
     p.el.className = 'pag'; p.el.textContent = 'Abrindo página…';
     this.paginas.set(i, p); this.raiz.insertBefore(p.el, this.veu); this.pintar();
     try {
@@ -154,7 +155,7 @@ export class Leitura {
     if (this.ligado && naPagina) {
       const o = await pedir({ tipo: 'balao', chave: p.chave, x: u * p.aw, y: v * p.ah });
       if (vez !== this.vez || p !== this.atual || !p.tela) return;
-      if (o) return this.abrirBalao(p, o, []);
+      if (o) return this.abrirBalao(p, o);
     }
     if (tinha) return this.fecharBalao();
     if (!this.raiz.parentElement.classList.contains('imersivo')) return this.aoTocar(); // controles na tela: some com eles
@@ -168,18 +169,33 @@ export class Leitura {
     if (this.quadro) this.sairQuadro(); else this.aoTocar();
   }
 
-  abrirBalao(p, o, vistos) {
+  abrirBalao(p, o) {
     this.fecharBalao(); this.mostrarBalao(p.tela, { width: p.aw, height: p.ah }, o, p.tela.getBoundingClientRect());
-    const s = this.seq = { p, vistos: [...vistos, o] }; // já vai procurando o seguinte, para o próximo toque ser na hora
-    s.prox = pedir({ tipo: 'proximo', chave: p.chave, atual: o, vistos: s.vistos, de: this.dir < 0 });
+    this.seq = { p, o };
   }
   async seguinte(vez) {
-    let avisou = false;
-    const s = this.seq, demora = setTimeout(() => { if (this.seq === s) { avisou = true; this.aoAviso?.('Procurando o próximo balão…'); } }, 350);
-    const o = await s.prox; clearTimeout(demora); if (avisou) this.aoAviso?.('');
+    const s = this.seq; let avisou = false;
+    const demora = setTimeout(() => { if (this.seq === s) { avisou = true; this.aoAviso?.('Procurando o próximo balão…'); } }, 350);
+    let l = await s.p.baloes, k = (l || []).findIndex((b) => mesmoBalao(b, s.o));
+    if (k < 0 && s.p.tela) { // aberto pelo toque, mas fora da lista: entra nela
+      l = await (s.p.baloes = this.pedirLista(s.p, s.o)); k = (l || []).findIndex((b) => mesmoBalao(b, s.o));
+    }
+    clearTimeout(demora); if (avisou) this.aoAviso?.('');
     if (vez !== this.vez || this.seq !== s || s.p !== this.atual || !s.p.tela) return;
-    if (o) return this.abrirBalao(s.p, o, s.vistos);
-    this.fecharBalao(); this.aoAviso?.('Esse era o último balão da página');
+    if (k >= 0 && l[k + 1]) this.abrirBalao(s.p, l[k + 1]); else this.fecharBalao(); // era o último: só tira o zoom
+  }
+  pedirLista(p, extra) { return pedir({ tipo: 'lista', chave: p.chave, de: this.dir < 0, pontos: this.ordens?.[p.i] || [], extra }).then((l) => l || []); }
+  /** A página atual mudou de ordem: monta a lista de novo. */
+  relistar(p) { p.baloes = this.pedirLista(p); return p.baloes; }
+  /** Página inteira na tela, para ajustar a ordem. */
+  mostrarInteira() { this.fecharBalao(); this.soltarQuadro(); this.z = { s: 1, x: 0, y: 0 }; this.dx = 0; this.pintar(); }
+  balaoEm(p, u, v) { return pedir({ tipo: 'balao', chave: p.chave, x: u * p.aw, y: v * p.ah }); }
+  // uma página por vez, primeiro a que está na tela; quem saiu da memória nem começa
+  async listar() {
+    if (this.listando || !this.ligado) return;
+    const p = [this.i, this.i + 1, this.i - 1].map((i) => this.paginas.get(i)).find((q) => q?.tela && q.pronta); if (!p) return;
+    const pronta = p.pronta; p.pronta = null; this.listando = true;
+    try { pronta(await this.pedirLista(p)); } finally { this.listando = false; this.listar(); }
   }
 
   /* ---------- zoom no quadro (cena) ---------- */
@@ -189,6 +205,7 @@ export class Leitura {
     const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(t, 0, 0, c.width, c.height);
     const im = g.getImageData(0, 0, c.width, c.height);
     pedir({ tipo: 'pagina', chave: p.chave, img: { data: im.data, width: im.width, height: im.height } });
+    p.pronta?.([]); p.baloes = new Promise((ok) => { p.pronta = ok; }); setTimeout(() => this.listar(), 300); // depois das cenas, que são mais urgentes
     p.cenas = pedir({ tipo: 'cenas', chave: p.chave, de: this.dir < 0 }).then((l) => (l || []).map((o) => fracao(o, p)));
   }
   async quadroEm(p, u, v, vez) {

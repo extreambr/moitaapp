@@ -108,3 +108,11 @@ dialog label:not(.troca){display:block;font-weight:600;margin:14px 0 0}dialog la
 #toast{position:fixed;left:16px;right:16px;bottom:calc(86px + var(--baixo));margin:auto;width:fit-content;max-width:calc(100% - 32px);background:#111216;color:#fff;padding:12px 16px;border-radius:4px;z-index:9;border:1px solid #fff3}#toast:empty{display:none}
 @media(min-width:700px){.gibi{width:150px}.grade{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}header h1 img{height:104px}header{min-height:calc(126px + var(--cima))}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+#ordem{position:absolute;inset:0;background:#0006}#ordem[hidden]{display:none}#ordemPagina{position:absolute;inset:0;touch-action:manipulation}
+.ordemBalao{position:absolute;border:2px dashed #fff;border-radius:6px;box-shadow:0 0 0 1px #000a;pointer-events:none}
+.ordemBalao b{position:absolute;left:-10px;top:-12px;min-width:28px;height:28px;padding:0 6px;border-radius:14px;background:#3b3f47;color:#fff;border:2px solid #fff;font-size:15px;line-height:24px;text-align:center}
+.ordemBalao.foi{border:3px solid var(--sol)}.ordemBalao.foi b{background:var(--sol);color:#111;border-color:#111}
+.ordemPe{position:absolute;left:0;right:0;bottom:0;background:#08090bf2;padding:10px 14px calc(12px + var(--baixo))}.ordemPe p{margin:0 0 8px;font-weight:600}.ordemPe .pe{margin:0;display:flex;gap:8px}.ordemPe .pe button{flex:1;padding-inline:6px}
+.ordemPe .contorno{background:transparent;color:#fff;border-color:#fff}.ordemPe button:disabled{opacity:.4}
+.ordemPe .cheio{background:var(--sol);color:#111}.ordemPe p{min-height:1.3em}.ordenando #palco{bottom:calc(112px + var(--baixo))}
