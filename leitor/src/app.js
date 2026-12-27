@@ -77,9 +77,20 @@ window.pastaLida = (l) => {
 /* ---------- estante ---------- */
 // Árvore de pastas: { nome, chave, descricao, itens, filhas }. Nas duas bibliotecas, pastas de mesmo nome viram uma só.
 const SEM_PASTA = 'Sem pasta';
+const ajustes = () => conf;
+// Todas as pastas em que dá para guardar, as minhas e as do site, seja qual for o filtro: [nó, nível]
+const achatar = (n, nivel = 0) => n.filhas.filter((f) => !f.soltos).flatMap((f) => [[f, nivel], ...achatar(f, nivel + 1)]);
+const todasAsPastas = () => achatar(montarArvore({ interna: true, externa: true }));
+const destinoDe = (n) => (n.soltos ? { pasta: null } : n.minha ? { pasta: n.minha } : { caminho: n.nomes });
+const mesmaPasta = (a, b) => JSON.stringify(a.map(chave)) === JSON.stringify(b.map(chave));
+const pastaDe = (nomes) => todasAsPastas().find(([n]) => mesmaPasta(n.nomes, nomes))?.[0] || null;
+/** Pasta aberta na tela, ou null na estante. */
+const pastaAberta = () => (caminho.length ? todasAsPastas().find(([n]) => n.nomes.length === caminho.length && n.nomes.every((x, i) => chave(x) === caminho[i]))?.[0] || null : null);
+// pasta do site ganha uma igual no aparelho, para poder guardar coisas dentro
+const idDoDestino = async (d) => (d?.caminho ? (await garantirCaminho(d.caminho)).id : d?.pasta ?? null);
 const filhasDe = (paiId) => prateleiras.filter((p) => (p.paiId && prateleiras.some((x) => x.id === p.paiId) ? p.paiId : null) === paiId);
 const caminhoDe = (id) => { const l = []; for (let p = prateleiras.find((x) => x.id === id); p; p = prateleiras.find((x) => x.id === p.paiId)) l.unshift(p.nome); return l; };
-function montarArvore() {
+function montarArvore(conf = ajustes()) {
   const raiz = { itens: [], filhas: [] }, usados = new Set();
   const no = (pai, nome) => { const k = chave(nome); let n = pai.filhas.find((f) => f.chave === k); if (!n) pai.filhas.push(n = { nome, nomes: [...(pai.nomes || []), nome], chave: k, descricao: '', itens: [], filhas: [] }); return n; };
   const porTitulo = (l) => l.sort((a, b) => porNome.compare(a.titulo, b.titulo));
@@ -105,7 +116,7 @@ const todosDe = (n) => [...(n.itens || []), ...n.filhas.flatMap(todosDe)];
 let caminho = []; // pasta aberta: lista de chaves, da de fora para a de dentro
 const abrirPasta = (c) => { for (let i = caminho.length; i < c.length; i++) marcarVolta(); caminho = c; // um "voltar" por nível
   desenhar(); scrollTo(0, 0); };
-const comDestino = (e, n) => { e.dataset.destino = JSON.stringify(n.soltos ? { pasta: null } : n.minha ? { pasta: n.minha } : { caminho: n.nomes }); return e; };
+const comDestino = (e, n) => { e.dataset.destino = JSON.stringify(destinoDe(n)); return e; };
 function cartaoPasta(n, c) {
   const l = todosDe(n), o = l.find((x) => urlCapa(x)) || l[0] || { titulo: '' };
   const d = el('div', { className: 'gibi pasta' }, el('button', { ariaLabel: `Abrir a pasta ${n.nome}`, onclick: () => abrirPasta(c) }, capaDe(o), el('b', { textContent: n.nome })),
@@ -152,7 +163,8 @@ function desenharPasta(trilha, filhos) {
   const n = trilha.at(-1), subir = trilha.at(-2);
   filhos.push(el('div', { className: 'cabPasta' },
     el('button', { onclick: () => history.back(), innerHTML: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>' }, subir ? subir.nome : 'Estante'),
-    el('h2', { textContent: n.nome }), textoDescricao(n.descricao), n.minha ? el('button', { className: 'editarPasta', textContent: 'Editar pasta', onclick: () => fichaPasta(prateleiras.find((p) => p.id === n.minha)) }) : null));
+    el('h2', { textContent: n.nome }), textoDescricao(n.descricao), n.soltos ? null : el('div', { className: 'acoesPasta' }, el('button', { className: 'editarPasta', textContent: 'Nova subpasta', onclick: () => pedirNome(destinoDe(n)) }),
+      n.minha ? el('button', { className: 'editarPasta', textContent: 'Editar pasta', onclick: () => fichaPasta(prateleiras.find((p) => p.id === n.minha)) }) : null)));
   if (n.filhas.length) filhos.push(el('div', { className: 'grade' }, ...n.filhas.map((f) => cartaoPasta(f, [...caminho, f.chave]))));
   if (n.itens.length) filhos.push(el('div', { className: 'grade' }, ...n.itens.map(gibi)));
   if (!n.itens.length && !n.filhas.length) filhos.push(el('p', { className: 'pastaVazia', textContent: 'Pasta vazia. Na estante, segure uma capa e arraste para esta pasta.' }));
@@ -248,12 +260,13 @@ async function preparar1() {
 }
 const caixinha = (t, v, f) => { const i = el('input', { type: 'checkbox', checked: Boolean(v) }); i.onchange = () => tentar(() => f(i.checked)); return el('label', { className: 'troca' }, i, t); };
 
+const pastaDoSite = (l) => { const p = l.externoId && catalogo.prateleiras.find((x) => x.itens.some((i) => i.id === l.externoId)); return p ? p.caminho || [p.nome] : null; };
 function fichaInterna(l) {
   const marca = (t, ler1, por) => caixinha(t, ler1(), async (v) => { por(v); await B.gravar('livros', l); desenhar(); });
   const nome = el('input', { type: 'text', value: l.titulo, maxLength: 200 });
   const desc = el('textarea', { value: l.descricao || '', rows: 4, maxLength: 4000 });
-  const sel = el('select', {}, el('option', { value: '', textContent: SEM_PASTA }), ...opcoesDePasta(), el('option', { value: '+', textContent: 'Nova pasta…' }));
-  sel.value = l.prateleiraId || '';
+  const sel = el('select', {}, el('option', { value: '', textContent: pastaDoSite(l) ? `Do site: ${pastaDoSite(l).join(' / ')}` : SEM_PASTA }), ...opcoesDePasta(), el('option', { value: '+', textContent: 'Nova pasta…' }));
+  sel.value = l.prateleiraId ? JSON.stringify({ pasta: l.prateleiraId }) : '';
   const nova = el('input', { type: 'text', placeholder: 'Nome da nova pasta', ariaLabel: 'Nome da nova pasta', hidden: true, maxLength: 80 });
   sel.onchange = () => { nova.hidden = sel.value !== '+'; if (!nova.hidden) nova.focus(); };
   abrirFolha(el('h2', { textContent: 'Editar quadrinho' }), el('label', {}, 'Título', nome), el('label', {}, 'Descrição', desc), el('label', {}, 'Pasta', sel, nova),
@@ -262,7 +275,7 @@ function fichaInterna(l) {
     window.AppAndroid?.procurarAparelhos ? el('div', { className: 'pe' }, bt('Procurar outro dispositivo', 'contorno', () => telaEnviar(l))) : null,
     el('div', { className: 'pe' }, bt('Excluir', 'contorno perigo', () => telaExcluir(l)), bt('Salvar', 'cheio', async () => {
       let p = sel.value;
-      if (p === '+') { p = nova.value.trim() ? (await criarPrateleira(nova.value.trim())).id : l.prateleiraId; }
+      if (p === '+') { p = nova.value.trim() ? (await criarPrateleira(nova.value.trim())).id : l.prateleiraId; } else p = p ? await idDoDestino(JSON.parse(p)) : null;
       l.titulo = nome.value.trim() || l.titulo; l.descricao = desc.value.trim(); l.prateleiraId = p || null;
       await B.gravar('livros', l); folha.close(); desenhar();
     })));
@@ -350,20 +363,26 @@ async function criarPrateleira(nome, paiId = null) {
 }
 async function garantirCaminho(nomes) { let p = null; for (const n of nomes) p = await criarPrateleira(n, p?.id ?? null); return p; }
 const emArvore = (paiId = null, nivel = 0) => filhasDe(paiId).flatMap((p) => [[p, nivel], ...emArvore(p.id, nivel + 1)]);
-const opcoesDePasta = (fora = []) => emArvore().filter(([p]) => !fora.includes(p.id)).map(([p]) => el('option', { value: p.id, textContent: caminhoDe(p.id).join(' / ') }));
+const opcoesDePasta = (dentroDe = null) => todasAsPastas().filter(([n]) => !dentroDe || !mesmaPasta(n.nomes.slice(0, dentroDe.length), dentroDe)).map(([n]) => el('option', { value: JSON.stringify(destinoDe(n)), textContent: n.nomes.join(' / ') }));
 const totalDe = (id) => livros.filter((l) => l.prateleiraId === id).length + filhasDe(id).reduce((s, p) => s + totalDe(p.id), 0);
 
+// campo "nova pasta": dentro de uma pasta, cria a subpasta nela
+function novaPasta(rotulo, dentro, botao, depois) {
+  const nome = el('input', { type: 'text', placeholder: rotulo, ariaLabel: rotulo, maxLength: 80 });
+  return el('div', { className: 'dupla' }, nome, bt(botao, 'cheio', async () => { if (!nome.value.trim()) { nome.focus(); return; } await depois(await criarPrateleira(nome.value.trim(), await idDoDestino(dentro))); }));
+}
 function organizar() {
-  const nome = el('input', { type: 'text', placeholder: 'Nova pasta', ariaLabel: 'Nome da nova pasta', maxLength: 80 });
-  abrirFolha(el('h2', { textContent: 'Minhas pastas' }), el('p', { className: 'nota', textContent: 'Aqui você organiza só o que está no aparelho. A biblioteca externa é organizada no site.' }),
-    el('ul', { className: 'ordem' }, ...emArvore().map(([p, nivel]) => el('li', { style: `padding-left:${nivel * 20}px` }, el('span', { textContent: p.nome }, el('small', { textContent: ` ${totalDe(p.id)}` })), Object.assign(bt('Editar', '', () => fichaPasta(p, organizar)), { ariaLabel: `Editar ${p.nome}` })))),
-    el('div', { className: 'dupla' }, nome, bt('Criar', 'cheio', async () => { if (nome.value.trim()) { await criarPrateleira(nome.value.trim()); organizar(); desenhar(); } })),
-    el('p', { className: 'nota', textContent: 'Para guardar quadrinhos em uma pasta, segure uma capa na estante e arraste.' }));
+  const aqui = pastaAberta(), criou = () => { organizar(); desenhar(); };
+  abrirFolha(el('h2', { textContent: 'Pastas' }), aqui ? novaPasta(`Nova subpasta em ${aqui.nome}`, destinoDe(aqui), 'Criar', criou) : null,
+    el('ul', { className: 'ordem' }, ...todasAsPastas().map(([n, nivel]) => { const p = prateleiras.find((x) => x.id === n.minha);
+      return el('li', { style: `padding-left:${nivel * 20}px` }, el('span', { textContent: n.nome }, el('small', { textContent: p ? '' : ' do site' })), Object.assign(bt('+ subpasta', '', () => pedirNome(destinoDe(n), null, organizar)), { ariaLabel: `Nova subpasta em ${n.nome}` }), p ? Object.assign(bt('Editar', '', () => fichaPasta(p, organizar)), { ariaLabel: `Editar ${n.nome}` }) : null); })),
+    novaPasta(aqui ? 'Nova pasta na estante' : 'Nova pasta', null, 'Criar', criou),
+    el('p', { className: 'nota', textContent: 'Para guardar quadrinhos em uma pasta, segure uma capa e arraste. O que você organiza aqui vale só neste aparelho; o site não muda.' }));
 }
 function fichaPasta(p, voltar) {
-  const pronto = () => { desenhar(); if (voltar) voltar(); else folha.close(); }, dentro = [p.id, ...emArvore(p.id).map(([x]) => x.id)];
+  const pronto = () => { desenhar(); if (voltar) voltar(); else folha.close(); };
   const nome = el('input', { type: 'text', value: p.nome, maxLength: 80 }), sub = el('input', { type: 'text', placeholder: 'Nova subpasta', ariaLabel: 'Nome da nova subpasta', maxLength: 80 });
-  const pai = el('select', {}, el('option', { value: '', textContent: 'Nenhuma (fica na estante)' }), ...opcoesDePasta(dentro)); pai.value = prateleiras.some((x) => x.id === p.paiId) ? p.paiId : '';
+  const pai = el('select', {}, el('option', { value: '', textContent: 'Nenhuma (fica na estante)' }), ...opcoesDePasta(caminhoDe(p.id))); pai.value = prateleiras.some((x) => x.id === p.paiId) ? JSON.stringify({ pasta: p.paiId }) : '';
   const mover = async (d) => { const l = filhasDe(prateleiras.some((x) => x.id === p.paiId) ? p.paiId : null), i = l.indexOf(p), o = l[i + d]; if (!o) return; const a = prateleiras.indexOf(p), b = prateleiras.indexOf(o); [prateleiras[a], prateleiras[b]] = [o, p]; for (const [k, x] of prateleiras.entries()) if (x.ordem !== k) { x.ordem = k; await B.gravar('prateleiras', x); } desenhar(); toast(d < 0 ? 'Pasta subiu' : 'Pasta desceu'); };
   abrirFolha(el('h2', { textContent: 'Editar pasta' }), el('label', {}, 'Nome', nome), el('label', {}, 'Dentro de', pai),
     el('div', { className: 'pe' }, bt('Subir', 'contorno', () => mover(-1)), bt('Descer', 'contorno', () => mover(1))),
@@ -374,7 +393,7 @@ function fichaPasta(p, voltar) {
       for (const f of filhasDe(p.id)) { f.paiId = fora; await B.gravar('prateleiras', f); }
       await B.apagar('prateleiras', p.id); prateleiras = prateleiras.filter((x) => x !== p); desenhar(); })),
     bt('Salvar', 'cheio', async () => {
-      const n = nome.value.trim() || p.nome, dono = pai.value || null;
+      const n = nome.value.trim() || p.nome, dono = pai.value ? await idDoDestino(JSON.parse(pai.value)) : null;
       if (filhasDe(dono).some((x) => x !== p && chave(x.nome) === chave(n))) throw new Error(`Já existe uma pasta "${n}" nesse lugar`);
       p.nome = n; p.paiId = dono; await B.gravar('prateleiras', p); pronto();
     })));
@@ -382,7 +401,8 @@ function fichaPasta(p, voltar) {
 
 /* ---------- selecionar e mover ---------- */
 const arrumar = criarArrumacao({ estante: $('estante'), el, aoTocar: () => window.AppAndroid?.vibrar?.(),
-  pastas: (id) => filhasDe(id).map((p) => ({ id: p.id, nome: p.nome, total: totalDe(p.id), filhas: filhasDe(p.id).length })),
+  pastas: (nomes) => { const l = todasAsPastas().map(([n]) => n); return l.filter((n) => n.nomes.length === nomes.length + 1 && mesmaPasta(n.nomes.slice(0, -1), nomes)).map((n) => ({ nomes: n.nomes, nome: n.nome, destino: destinoDe(n), total: todosDe(n).filter((x) => !x.link).length, filhas: n.filhas.length })); },
+  inicio: () => { const n = pastaAberta(); return n ? n.nomes.map((nome, i) => { const nomes = n.nomes.slice(0, i + 1); return { nome, nomes, destino: destinoDe(pastaDe(nomes)) }; }) : []; }, // já abre onde a pessoa está
   soltar: (ids, d) => tentar(() => moverPara(ids, d)),
   aoMudar: ({ ativa, quantos, todos }) => {
     if ($('barraSel').hidden === ativa) { $('barraSel').hidden = $('peSel').hidden = !ativa; $('adicionar').hidden = ativa; if (ativa) marcarVolta(); else if (!fechandoSel) ignorar(); }
@@ -392,23 +412,26 @@ let fechandoSel = false; // saiu pelo botão Voltar: o histórico já andou
 function sairSelecao(peloVoltar) { fechandoSel = Boolean(peloVoltar); arrumar.sair(); fechandoSel = false; }
 $('selSair').onclick = () => sairSelecao(); $('selTodos').onclick = () => arrumar.todos(); $('selMover').onclick = () => escolherDestino(arrumar.ids);
 function escolherDestino(ids) {
-  const nome = el('input', { type: 'text', placeholder: 'Nova pasta', ariaLabel: 'Nome da nova pasta', maxLength: 80 });
-  const ir = (d) => { folha.close(); setTimeout(() => tentar(() => moverPara(ids, d)), 60); };
-  abrirFolha(el('h2', { textContent: ids.length === 1 ? 'Mover para' : `Mover ${ids.length} quadrinhos para` }),
-    el('ul', { className: 'ordem destinos' }, ...emArvore().map(([p, nivel]) => el('li', { style: `padding-left:${nivel * 20}px` }, bt(p.nome, '', () => ir({ pasta: p.id })), Object.assign(bt('+ subpasta', '', () => pedirNome(p.id, ids)), { ariaLabel: `Nova subpasta em ${p.nome}` }))), el('li', {}, bt(SEM_PASTA, '', () => ir({ pasta: null })))),
-    el('div', { className: 'dupla' }, nome, bt('Criar e mover', 'cheio', async () => { if (!nome.value.trim()) { nome.focus(); return; } ir({ pasta: (await criarPrateleira(nome.value.trim())).id }); })));
+  const ir = (d) => { folha.close(); setTimeout(() => tentar(() => moverPara(ids, d)), 60); }, aqui = pastaAberta(), criou = (p) => ir({ pasta: p.id });
+  abrirFolha(el('h2', { textContent: ids.length === 1 ? 'Mover para' : `Mover ${ids.length} quadrinhos para` }), aqui ? novaPasta(`Nova subpasta em ${aqui.nome}`, destinoDe(aqui), 'Criar e mover', criou) : null,
+    el('ul', { className: 'ordem destinos' }, ...todasAsPastas().map(([n, nivel]) => el('li', { style: `padding-left:${nivel * 20}px` }, bt(n.nome, '', () => ir(destinoDe(n))), Object.assign(bt('+ subpasta', '', () => pedirNome(destinoDe(n), ids)), { ariaLabel: `Nova subpasta em ${n.nome}` }))), el('li', {}, bt(SEM_PASTA, '', () => ir({ pasta: null })))),
+    novaPasta(aqui ? 'Nova pasta na estante' : 'Nova pasta', null, 'Criar e mover', criou));
 }
-function pedirNome(paiId, ids) {
-  const nome = el('input', { type: 'text', maxLength: 80, ariaLabel: 'Nome da pasta' });
-  abrirFolha(el('h2', { textContent: paiId ? `Nova pasta em ${caminhoDe(paiId).join(' / ')}` : 'Nova pasta' }), el('label', {}, 'Nome', nome),
-    el('div', { className: 'pe' }, bt('Cancelar', 'contorno', () => folha.close()), bt('Criar e mover', 'cheio', async () => { if (!nome.value.trim()) { nome.focus(); return; } const p = await criarPrateleira(nome.value.trim(), paiId); folha.close(); setTimeout(() => tentar(() => moverPara(ids, { pasta: p.id })), 60); })));
+function pedirNome(dentro, ids, voltar) { // ids: move esses para a pasta criada
+  const nome = el('input', { type: 'text', maxLength: 80, ariaLabel: 'Nome da pasta' }), onde = dentro?.caminho || (dentro?.pasta ? caminhoDe(dentro.pasta) : null);
+  abrirFolha(el('h2', { textContent: onde ? `Nova subpasta em ${onde.join(' / ')}` : 'Nova pasta' }), el('label', {}, 'Nome', nome),
+    el('div', { className: 'pe' }, bt('Cancelar', 'contorno', () => (voltar ? voltar() : folha.close())), bt(ids ? 'Criar e mover' : 'Criar', 'cheio', async () => {
+      if (!nome.value.trim()) { nome.focus(); return; }
+      const p = await criarPrateleira(nome.value.trim(), await idDoDestino(dentro)); desenhar(); if (voltar) { voltar(); return; }
+      folha.close(); if (ids) setTimeout(() => tentar(() => moverPara(ids, { pasta: p.id })), 60); else toast(`Pasta ${p.nome} criada`);
+    })));
   nome.focus();
 }
 async function moverPara(ids, d) {
   if ('nova' in d) { pedirNome(d.nova, ids); return; }
-  const id = d.caminho ? (await garantirCaminho(d.caminho)).id : d.pasta, antes = [];
+  const id = await idDoDestino(d), antes = [];
   for (const l of livros) if (ids.includes(l.id) && (l.prateleiraId || null) !== id) { antes.push([l, l.prateleiraId || null]); l.prateleiraId = id; await B.gravar('livros', l); }
-  sairSelecao(); desenhar(); const onde = id ? caminhoDe(id).join(' / ') : SEM_PASTA;
+  sairSelecao(); desenhar(); const volta = !id && ids.length && pastaDoSite(livros.find((l) => l.id === ids[0]) || {}), onde = id ? caminhoDe(id).join(' / ') : volta ? volta.join(' / ') : SEM_PASTA; // sem pasta minha, vale a do site
   if (!antes.length) { toast(`Já estava em ${onde}`); return; }
   toast(`${antes.length === 1 ? antes[0][0].titulo : `${antes.length} quadrinhos`} em ${onde}`);
   $('toast').append(el('button', { textContent: 'Desfazer', onclick: () => tentar(async () => { for (const [l, p] of antes) { l.prateleiraId = prateleiras.some((x) => x.id === p) ? p : null; await B.gravar('livros', l); } desenhar(); toast('Desfeito'); }) }));

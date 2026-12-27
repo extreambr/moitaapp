@@ -3,10 +3,10 @@ const ESPERA = 420, ABRE = 650; // ms segurando a capa; ms parado sobre uma past
 
 /**
  * estante: onde ficam as capas ([data-id]) e os destinos ([data-destino]).
- * pastas(id): subpastas de uma pasta (null: as de fora) como [{ id, nome, total, filhas }].
- * soltar(ids, destino): destino é { pasta: id|null }, { caminho: [nomes] } ou { nova: id da pasta de fora | null }.
+ * pastas(nomes): subpastas desse caminho ([]: as de fora) como [{ nomes, nome, destino, total, filhas }]. inicio(): o caminho aberto na tela.
+ * soltar(ids, destino): destino é { pasta: id|null }, { caminho: [nomes] } ou { nova: destino de fora | null }.
  */
-export function criarArrumacao({ estante, el, pastas, soltar, aoMudar, aoTocar }) {
+export function criarArrumacao({ estante, el, pastas, inicio, soltar, aoMudar, aoTocar }) {
   const sel = new Set(); let ativa = false, g = null, arrasto = null, engolir = false;
 
   const ids = () => [...new Set([...estante.querySelectorAll('.gibi[data-id]')].map((e) => e.dataset.id))];
@@ -53,20 +53,20 @@ export function criarArrumacao({ estante, el, pastas, soltar, aoMudar, aoTocar }
   /* ---------- arrastar ---------- */
   function comecar() {
     const fantasma = el('div', { className: 'fantasma' }, sel.size > 1 ? el('b', { textContent: sel.size }) : null); fantasma.style.backgroundImage = g.capa.style.backgroundImage;
-    arrasto = { fantasma, bandeja: el('div', { className: 'bandeja' }), nivel: null, alvo: null, trilha: [] };
+    arrasto = { fantasma, bandeja: el('div', { className: 'bandeja' }), alvo: null, trilha: inicio() };
     document.body.append(arrasto.bandeja, fantasma); document.body.classList.add('arrastando'); encher(); rolar();
   }
   const destino = (d) => ({ 'data-destino': JSON.stringify(d) });
   const peca = (cls, d, abre, ...f) => { const e = el('div', { className: `peca ${cls}` }, ...f); if (d) for (const [k, v] of Object.entries(destino(d))) e.setAttribute(k, v); if (abre !== undefined) e.dataset.abre = JSON.stringify(abre); return e; };
   function encher() {
-    const { bandeja, trilha } = arrasto, atual = trilha.at(-1), l = pastas(atual?.id ?? null);
+    const { bandeja, trilha } = arrasto, atual = trilha.at(-1), l = pastas(atual?.nomes || []);
     bandeja.replaceChildren(
       el('p', { textContent: atual ? `Dentro de ${trilha.map((x) => x.nome).join(' / ')}` : 'Solte em uma pasta. Pare em cima dela para ver as subpastas.' }),
       el('div', { className: 'pecas' },
-        ...(atual ? [peca('volta', null, 'volta', '‹ Voltar'), peca('aqui', { pasta: atual.id }, undefined, `Soltar em ${atual.nome}`)] : []),
-        ...l.map((x) => peca('', { pasta: x.id }, x, el('span', { textContent: x.nome }), el('small', { textContent: x.filhas ? `${x.total} ›` : x.total }))),
-        peca('nova', { nova: atual?.id ?? null }, undefined, atual ? '+ Nova subpasta' : '+ Nova pasta'),
-        ...(atual ? [] : [peca('', { pasta: null }, undefined, 'Sem pasta')])));
+        ...(atual ? [peca('volta', null, 'volta', '‹ Voltar'), peca('aqui', atual.destino, undefined, `Soltar em ${atual.nome}`)] : []),
+        ...(atual ? [peca('nova', { nova: atual.destino }, undefined, `+ Nova subpasta em ${atual.nome}`)] : []),
+        ...l.map((x) => peca('', x.destino, x, el('span', { textContent: x.nome }), el('small', { textContent: x.filhas ? `${x.total} ›` : x.total }))),
+        ...(atual ? [] : [peca('nova', { nova: null }, undefined, '+ Nova pasta'), peca('', { pasta: null }, undefined, 'Sem pasta')])));
   }
   function seguir() {
     const a = arrasto; a.fantasma.style.transform = `translate(${a.x - 34}px,${a.y - 132}px)`;

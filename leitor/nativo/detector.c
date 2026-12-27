@@ -90,16 +90,17 @@ static void recuperar(uint8_t *reg, const uint8_t *base, int w, int h, int r, in
     }
 }
 
-static int preencher(uint8_t *c, int bw, int bh, int s, uint8_t v, int *p, int *cx) {
-    int topo = 0, n = 0, N = bw * bh; p[topo++] = s; c[s] = v; cx[0] = bw; cx[1] = bh; cx[2] = cx[3] = 0;
+static int preencher(uint8_t *c, int bw, int bh, int s, uint8_t v, int *p, int *cx) {   // na pilha: y << 16 | x
+    int topo = 0, n = 0, x0 = bw, y0 = bh, x1 = 0, y1 = 0; p[topo++] = (s / bw) << 16 | (s % bw); c[s] = v;
     while (topo) {
-        int i = p[--topo], x = i % bw, y = i / bw; n++;
-        if (x < cx[0]) cx[0] = x; if (x > cx[2]) cx[2] = x; if (y < cx[1]) cx[1] = y; if (y > cx[3]) cx[3] = y;
-        if (x > 0 && !c[i - 1]) { c[i - 1] = v; p[topo++] = i - 1; }
-        if (x < bw - 1 && !c[i + 1]) { c[i + 1] = v; p[topo++] = i + 1; }
-        if (i >= bw && !c[i - bw]) { c[i - bw] = v; p[topo++] = i - bw; }
-        if (i < N - bw && !c[i + bw]) { c[i + bw] = v; p[topo++] = i + bw; }
+        int q = p[--topo], x = q & 0xffff, y = q >> 16, i = y * bw + x; n++;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        if (x > 0 && !c[i - 1]) { c[i - 1] = v; p[topo++] = q - 1; }
+        if (x < bw - 1 && !c[i + 1]) { c[i + 1] = v; p[topo++] = q + 1; }
+        if (y > 0 && !c[i - bw]) { c[i - bw] = v; p[topo++] = q - 65536; }
+        if (y < bh - 1 && !c[i + bw]) { c[i + bw] = v; p[topo++] = q + 65536; }
     }
+    cx[0] = x0; cx[1] = y0; cx[2] = x1; cx[3] = y1;
     return n;
 }
 
@@ -256,10 +257,10 @@ static int tintaForte(const uint8_t *c, int bw, int bh, int ox, int oy, int w, c
 }
 
 enum { NADA, FORMA, ACHOU };
-static int conferir(const uint8_t *reg, int w, int h, int px, int py, const uint8_t *data, int soLegenda, const int *pontos, int npontos, int folga, DetBalao *out) {   // pontos: os da região, quando já conhecidos (varredura)
+static int conferir(const uint8_t *reg, int w, int h, int px, int py, const uint8_t *data, int soLegenda, const int *pontos, int npontos, int folga, DetBalao *out) {   // pontos: os da região (y << 16 | x), quando já conhecidos (varredura)
     int x0 = w, x1 = -1, y0 = h, y1 = -1;
     if (pontos) {
-        for (int k = 0; k < npontos; k++) { int x = pontos[k] % w, y = pontos[k] / w; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        for (int k = 0; k < npontos; k++) { int x = pontos[k] & 0xffff, y = pontos[k] >> 16; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
         x0 = MAX(0, x0 - folga); y0 = MAX(0, y0 - folga); x1 = MIN(w - 1, x1 + folga); y1 = MIN(h - 1, y1 + folga);
     } else for (int y = 0, i = 0; y < h; y++) for (int x = 0; x < w; x++, i++) if (reg[i]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
     int bw = x1 - x0 + 3, bh = y1 - y0 + 3;
@@ -273,8 +274,9 @@ static int conferir(const uint8_t *reg, int w, int h, int px, int py, const uint
     if (pontos) {   // nenhuma linha de letras: nem precisa separar. Letras coladas em um fundo cheio podem se soltar com outro ajuste
         int *idx = malloc((furos.n + 1) * sizeof(int)), n = 0, grandes = 0; for (int i = 0; i < furos.n; i++) { if (furos.v[i].n > 3) idx[n++] = i; if (furos.v[i].n > 40) grandes++; }
         int tem = temEscrita(furos.v, idx, n, 1); free(idx);
+        long cheio = 0; for (int i = 0; i < N; i++) cheio += c[i] != 2;
+        if (cheio < (double)w * h * 0.0009 && bw <= w * 0.5) { free(c); free(furos.v); return NADA; }   // pequeno demais, inteiro ou em partes
         if (!tem) {
-            long cheio = 0; for (int i = 0; i < N; i++) cheio += c[i] != 2;
             int r = grandes >= 2 && furos.n < 12 && N < (double)w * h * 0.1 && cheio > (double)(bw - 2) * (bh - 2) * 0.8 ? FORMA : NADA;
             free(c); free(furos.v); return r;
         }
@@ -604,7 +606,11 @@ int det_quadros(const uint8_t *d, int w, int h, int de, DetQuadro *saida, int ca
 // e só uma fica na memória por vez.
 enum { PASSO = 16 };
 typedef struct { int px, py, cor; } Semente;   // cor: r,g,b divididos por PASSO
-typedef struct { uint8_t *base, *livre[5], *fim[5], *reg; int *fila; } Cor;   // fim: 1 = tenta engrossar mais, 2 = não é balão
+// Mapas de 1 bit por ponto, em linhas de "passo" palavras: engrossar e comparar cores vale 32 pontos por conta
+typedef struct { int w, h, passo; const uint8_t *d; uint32_t *plano[2][3][17], *base, *livre[5], *fim1[5], *fim2[5]; uint8_t *reg; int *fila; } Cor;   // fim1: tenta engrossar mais; fim2: não é balão
+#define BIT(m, x, y) ((m)[(y) * passo + ((x) >> 5)] >> ((x) & 31) & 1)
+#define LIGA(m, x, y) ((m)[(y) * passo + ((x) >> 5)] |= 1u << ((x) & 31))
+#define APAGA(m, x, y) ((m)[(y) * passo + ((x) >> 5)] &= ~(1u << ((x) & 31)))
 
 static int parecePapel(const uint8_t *d, int w, int h, int cx, int cy, int R) {
     int x0 = MAX(0, cx - R), x1 = MIN(w - 1, cx + R), y0 = MAX(0, cy - R), y1 = MIN(h - 1, cy + R), n[512] = {0}, total = 0, maior = 0, k = 0;
@@ -629,52 +635,97 @@ static void coresEm(const uint8_t *d, int w, int h, int px, int py, int R, int *
         cores[i] = r << 10 | g << 5 | z;
     }
 }
-static void prepararCor(Cor *c, const uint8_t *d, int N, int cor, int T) {
-    uint8_t t[3][256]; int v[3] = {(cor >> 10) * PASSO, ((cor >> 5) & 31) * PASSO, (cor & 31) * PASSO};
-    for (int k = 0; k < 3; k++) for (int i = 0; i < 256; i++) t[k][i] = abs(i - v[k]) < T;
-    for (int i = 0; i < N; i++) c->base[i] = t[0][d[i * 4]] & t[1][d[i * 4 + 1]] & t[2][d[i * 4 + 2]];
+static void abrirCor(Cor *c, const uint8_t *d, int w, int h) {
+    memset(c, 0, sizeof *c); c->w = w; c->h = h; c->d = d; c->passo = (w + 31) >> 5;
+    size_t n = (size_t)c->passo * h * 4; c->base = malloc(n); c->reg = calloc((size_t)w * h, 1); c->fila = malloc((size_t)w * h * sizeof(int));
+}
+static void fecharCor(Cor *c) {
+    for (int k = 0; k < 5; k++) { free(c->livre[k]); free(c->fim1[k]); free(c->fim2[k]); }
+    for (int t = 0; t < 2; t++) for (int k = 0; k < 3; k++) for (int v = 0; v < 17; v++) free(c->plano[t][k][v]);
+    free(c->base); free(c->reg); free(c->fila);
+}
+// pontos em que um canal está perto do nível v
+static const uint32_t *plano(Cor *c, int T, int canal, int v) {
+    uint32_t **p = &c->plano[T > 30][canal][v]; if (*p) return *p;
+    *p = malloc((size_t)c->passo * c->h * 4); int lo = v * PASSO - T, vao = 2 * T - 1; const uint8_t *d = c->d + canal; uint32_t *o = *p;   // |cor - v| < T
+    for (int y = 0; y < c->h; y++) for (int x = 0; x < c->w; x += 32) {
+        uint32_t b = 0; int n = MIN(32, c->w - x); for (int k = 0; k < n; k++, d += 4) b |= (uint32_t)((unsigned)(*d - lo - 1) < (unsigned)vao) << k;
+        *o++ = b;
+    }
+    return *p;
+}
+static void prepararCor(Cor *c, int cor, int T) {
+    const uint32_t *r = plano(c, T, 0, cor >> 10), *g = plano(c, T, 1, (cor >> 5) & 31), *b = plano(c, T, 2, cor & 31);
+    for (long i = 0, n = (long)c->passo * c->h; i < n; i++) c->base[i] = r[i] & g[i] & b[i];
     for (int k = 0; k < 5; k++) { free(c->livre[k]); c->livre[k] = NULL; }
 }
-static int balaoNaCor(Cor *c, const uint8_t *d, int w, int h, int T, int px, int py, int R, DetBalao *out) {
+// sobra o ponto que tem todos os vizinhos até r livres (fora da página conta como livre)
+static uint32_t *encolherBits(const Cor *c, int r) {
+    int P = c->passo, h = c->h; long n = (long)P * h; uint32_t *a = malloc(n * 4), *s = malloc(n * 4), resto = c->w & 31 ? ~0u << (c->w & 31) : 0;
+    for (int y = 0; y < h; y++) {
+        const uint32_t *m = c->base + (long)y * P; uint32_t *o = a + (long)y * P;
+        for (int i = 0; i < P; i++) {
+            uint32_t e = i ? m[i - 1] : ~0u, u = m[i] | (i == P - 1 ? resto : 0), d = i < P - 1 ? m[i + 1] | (i + 1 == P - 1 ? resto : 0) : ~0u, v = u;
+            for (int k = 1; k <= r; k++) v &= (u << k | e >> (32 - k)) & (u >> k | d << (32 - k));
+            o[i] = v;
+        }
+    }
+    for (int y = 0; y < h; y++) {
+        uint32_t *o = s + (long)y * P; memcpy(o, a + (long)y * P, P * 4);
+        for (int k = MAX(0, y - r); k <= MIN(h - 1, y + r); k++) if (k != y) { const uint32_t *m = a + (long)k * P; for (int i = 0; i < P; i++) o[i] &= m[i]; }
+        o[P - 1] &= ~resto;
+    }
+    free(a); return s;
+}
+static int sementeBits(const uint32_t *m, int passo, int px, int py, int x0, int x1, int y0, int y1, int *sx, int *sy) {
+    long d = -1;
+    for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
+        if (!m[y * passo + (x >> 5)]) { x |= 31; continue; }
+        if (!BIT(m, x, y)) continue;
+        long q = (long)(x - px) * (x - px) + (long)(y - py) * (y - py); if (d < 0 || q < d) { d = q; *sx = x; *sy = y; }
+    }
+    return d >= 0;
+}
+static int balaoNaCor(Cor *c, int T, int px, int py, int R, DetBalao *out) {
     static const int raios[] = {0, 1, 2, 3, 5};
-    int N = w * h, x0 = MAX(0, px - R), x1 = MIN(w - 1, px + R), y0 = MAX(0, py - R), y1 = MIN(h - 1, py + R); double limite = N * 0.4;
+    int w = c->w, h = c->h, passo = c->passo, N = w * h, x0 = MAX(0, px - R), x1 = MIN(w - 1, px + R), y0 = MAX(0, py - R), y1 = MIN(h - 1, py + R), limite = (int)ceil(N * 0.4); size_t tam = (size_t)passo * h * 4;
     for (int k = 0; k < (T > 30 ? 5 : 2); k++) {
         int r = raios[k];
         if (!c->livre[k]) {
-            c->livre[k] = r ? encolher(c->base, w, h, r) : memcpy(malloc(N), c->base, N);
-            if (!c->fim[k]) c->fim[k] = malloc(N); memset(c->fim[k], 0, N);
+            c->livre[k] = r ? encolherBits(c, r) : memcpy(malloc(tam), c->base, tam);
+            if (!c->fim1[k]) { c->fim1[k] = malloc(tam); c->fim2[k] = malloc(tam); } memset(c->fim1[k], 0, tam); memset(c->fim2[k], 0, tam);
         }
-        uint8_t *m = c->livre[k], *fim = c->fim[k], *reg = c->reg; int *p = c->fila, n = 0, s = -1, achou = 0;
+        uint32_t *m = c->livre[k], *f1 = c->fim1[k], *f2 = c->fim2[k]; uint8_t *reg = c->reg; int *p = c->fila, n = 0, sx = 0, sy = 0, tem = 0, achou = 0;
         for (int t = 0; t < 8 && !achou; t++) {
-            s = semente(m, w, px, py, x0, x1, y0, y1); if (s < 0 || fim[s]) break;
-            int lados = 0, ruim = 0; n = 1; p[0] = s; reg[s] = 1;
+            tem = sementeBits(m, passo, px, py, x0, x1, y0, y1, &sx, &sy); if (!tem || BIT(f1, sx, sy) || BIT(f2, sx, sy)) break;
+            int lados = 0, ruim = 0; n = 1; p[0] = sy << 16 | sx; reg[sy * w + sx] = 1;
             for (int j = 0; j < n; j++) {
-                int i = p[j], x = i % w, y = i / w;
-                if (fim[i]) { ruim = 1; break; }
+                int q = p[j], x = q & 0xffff, y = q >> 16, i = y * w + x;
+                if (BIT(f1, x, y) || BIT(f2, x, y)) { ruim = 1; break; }
                 if (x == 0) lados |= 1; if (x == w - 1) lados |= 2; if (y == 0) lados |= 4; if (y == h - 1) lados |= 8;
                 if (j >= limite || (lados & (lados - 1))) { ruim = 1; break; }   // grande demais ou margem
-                if (x > 0 && m[i - 1] && !reg[i - 1]) { reg[i - 1] = 1; p[n++] = i - 1; }
-                if (x < w - 1 && m[i + 1] && !reg[i + 1]) { reg[i + 1] = 1; p[n++] = i + 1; }
-                if (y > 0 && m[i - w] && !reg[i - w]) { reg[i - w] = 1; p[n++] = i - w; }
-                if (y < h - 1 && m[i + w] && !reg[i + w]) { reg[i + w] = 1; p[n++] = i + w; }
+                if (x > 0 && !reg[i - 1] && BIT(m, x - 1, y)) { reg[i - 1] = 1; p[n++] = q - 1; }
+                if (x < w - 1 && !reg[i + 1] && BIT(m, x + 1, y)) { reg[i + 1] = 1; p[n++] = q + 1; }
+                if (y > 0 && !reg[i - w] && BIT(m, x, y - 1)) { reg[i - w] = 1; p[n++] = q - 65536; }
+                if (y < h - 1 && !reg[i + w] && BIT(m, x, y + 1)) { reg[i + w] = 1; p[n++] = q + 65536; }
             }
-            if (ruim) { for (int j = 0; j < n; j++) { fim[p[j]] = 1; reg[p[j]] = 0; } break; }
+            if (ruim) { for (int j = 0; j < n; j++) { int x = p[j] & 0xffff, y = p[j] >> 16; LIGA(f1, x, y); APAGA(f2, x, y); reg[y * w + x] = 0; } break; }
             if (n > N * 0.0006) { achou = 1; break; }
-            for (int j = 0; j < n; j++) m[p[j]] = reg[p[j]] = 0;   // miolo de letra: pula
+            for (int j = 0; j < n; j++) { int x = p[j] & 0xffff, y = p[j] >> 16; APAGA(m, x, y); reg[y * w + x] = 0; }   // miolo de letra: pula
         }
-        if (s >= 0 && !achou && fim[s] == 2) return 0;
+        if (tem && !achou && BIT(f2, sx, sy)) return 0;
         if (!achou) continue;
         int fila = n, ini = 0;   // devolve a beirada que o engrossamento tirou
         for (int v = 0; v < r; v++) {
             int ate = fila;
-            for (int j = ini; j < ate; j++) { int viz[4] = {p[j] - 1, p[j] + 1, p[j] - w, p[j] + w};
-                for (int q = 0; q < 4; q++) { int i = viz[q], x = i % w; if (i < w || i >= (h - 1) * w || x == 0 || x == w - 1 || reg[i] || !c->base[i]) continue; reg[i] = 1; p[fila++] = i; } }
+            for (int j = ini; j < ate; j++) { static const int dx[] = {-1, 1, 0, 0}, dy[] = {0, 0, -1, 1};
+                for (int q = 0; q < 4; q++) { int x = (p[j] & 0xffff) + dx[q], y = (p[j] >> 16) + dy[q]; if (y < 1 || y >= h - 1 || x < 1 || x >= w - 1 || reg[y * w + x] || !BIT(c->base, x, y)) continue; reg[y * w + x] = 1; p[fila++] = y << 16 | x; } }
             ini = ate;
         }
-        int b = conferir(reg, w, h, s % w, s / w, d, T < 30, p, n, r, out);
-        for (int j = 0; j < fila; j++) reg[p[j]] = 0;
+        int b = conferir(reg, w, h, sx, sy, c->d, T < 30, p, n, r, out);
+        for (int j = 0; j < fila; j++) reg[(p[j] >> 16) * w + (p[j] & 0xffff)] = 0;
         if (b == ACHOU) return 1;
-        for (int j = 0; j < n; j++) fim[p[j]] = b == FORMA ? 1 : 2;
+        uint32_t *f = b == FORMA ? f1 : f2; for (int j = 0; j < n; j++) { int x = p[j] & 0xffff, y = p[j] >> 16; LIGA(f, x, y); }
         if (b == NADA) return 0;
     }
     return 0;
@@ -712,32 +763,46 @@ static int falaMesmo(const uint8_t *d, int w, int h, const DetBalao *b) {
 }
 static double emComum(const DetBalao *a, const DetBalao *b) { return (double)MAX(0, MIN(a->x + a->w, b->x + b->w) - MAX(a->x, b->x)) * MAX(0, MIN(a->y + a->h, b->y + b->h) - MAX(a->y, b->y)) / MIN((double)a->w * a->h, (double)b->w * b->h); }
 
-int det_todos(const uint8_t *d, int w, int h, DetBalao *saida, int cabe) {
-    double passo = w > h ? h / 48.0 : w / 34.0; int R = MAX(8, arredonda(w * 0.02)), N = w * h, n = 0, ns = 0, na = 0;
+int det_todos(const uint8_t *d, int w, int h, DetBalao *saida, int cabe, const volatile int *parar) {
+    double passo = w > h ? h / 48.0 : w / 34.0; int R = MAX(8, arredonda(w * 0.02)), n = 0, ns = 0, na = 0;
     Semente *s = malloc(((size_t)(w / passo) + 2) * ((size_t)(h / passo) + 2) * 2 * sizeof *s);
     for (double y = passo / 2; y < h; y += passo) for (double x = passo / 2; x < w; x += passo) {
         int px = arredonda(x), py = arredonda(y), c[2]; if (px >= w || py >= h || !parecePapel(d, w, h, px, py, R)) continue;
         coresEm(d, w, h, px, py, R, c);
         for (int k = 0; k < 2; k++) if (c[k] >= 0 && !(k && c[1] == c[0])) s[ns++] = (Semente){px, py, c[k]};
     }
-    Cor c; memset(&c, 0, sizeof c); c.base = malloc(N); c.reg = calloc(N, 1); c.fila = malloc((size_t)N * sizeof(int));
+    Cor c; abrirCor(&c, d, w, h);
     int *conta = calloc(32768, sizeof(int)), *ordem = malloc(32768 * sizeof(int));
     for (int i = 0; i < ns; i++) if (!conta[s[i].cor]++) ordem[na++] = s[i].cor;
     for (int a = 1; a < na; a++) { int x = ordem[a], b = a - 1; while (b >= 0 && conta[ordem[b]] < conta[x]) { ordem[b + 1] = ordem[b]; b--; } ordem[b + 1] = x; }   // as cores mais comuns primeiro
     for (int t = 0; t < 2; t++) for (int a = 0; a < na; a++) {
-        int pronta = 0, T = t ? 24 : 46;
+        int pronta = 0, T = t ? 24 : 46; if (parar && *parar) break;
         for (int i = 0; i < ns; i++) {
             if (s[i].cor != ordem[a]) continue;
             int coberto = 0; for (int k = 0; k < n && !coberto; k++) coberto = s[i].px >= saida[k].x && s[i].px <= saida[k].x + saida[k].w && s[i].py >= saida[k].y && s[i].py <= saida[k].y + saida[k].h;
             if (coberto) continue;
-            if (!pronta) { prepararCor(&c, d, N, ordem[a], T); pronta = 1; }
-            DetBalao b; if (!balaoNaCor(&c, d, w, h, T, s[i].px, s[i].py, R, &b)) continue;
+            if (!pronta) { prepararCor(&c, ordem[a], T); pronta = 1; }
+            DetBalao b; if (!balaoNaCor(&c, T, s[i].px, s[i].py, R, &b)) continue;
             int repetido = 0; for (int k = 0; k < n && !repetido; k++) repetido = emComum(&saida[k], &b) > 0.6;
             if (repetido || n >= cabe || !falaMesmo(d, w, h, &b)) { free(b.mascara); continue; }
             saida[n++] = b;
         }
     }
-    for (int k = 0; k < 5; k++) { free(c.livre[k]); free(c.fim[k]); }
-    free(c.base); free(c.reg); free(c.fila); free(conta); free(ordem); free(s);
+    fecharCor(&c); free(conta); free(ordem); free(s);
     return n;
+}
+
+// Um toque, com as mesmas contas da varredura: bem mais leve que det_balao em aparelho fraco
+int det_ponto(const uint8_t *d, int w, int h, double fx, double fy, DetBalao *saida) {
+    int px = arredonda(fx), py = arredonda(fy), R = MAX(8, arredonda(w * 0.02)), cores[2], achou = 0; if (px < 0 || py < 0 || px >= w || py >= h) return 0;
+    coresEm(d, w, h, px, py, R, cores); if (cores[1] == cores[0]) cores[1] = -1;
+    Cor c; abrirCor(&c, d, w, h);
+    for (int t = 0; t < 2 && !achou; t++) for (int k = 0; k < 2 && !achou; k++) if (cores[k] >= 0) {
+        prepararCor(&c, cores[k], t ? 24 : 46);
+        if (balaoNaCor(&c, t ? 24 : 46, px, py, R, saida)) {   // o toque precisa cair no balão, não só perto dele
+            int x = px - saida->x, y = py - saida->y; achou = x >= 0 && y >= 0 && x < saida->w && y < saida->h && saida->mascara[y * saida->w + x];
+            if (!achou) free(saida->mascara);
+        }
+    }
+    fecharCor(&c); return achou;
 }
