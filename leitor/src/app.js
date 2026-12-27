@@ -382,6 +382,7 @@ addEventListener('drop', (e) => {
 /* ---------- leitura ---------- */
 let lendo = null, trava = null, tGrava;
 const leitura = new Leitura($('palco'), {
+  aoAviso: (t) => toast(t),
   aoFim: (n) => toast(n > 0 ? 'Fim do quadrinho' : 'Esta é a primeira cena'),
   aoLarga: async () => { if (await B.lerConfig('dicaLarga')) return; toast('Cena larga: vire o celular de lado para ver maior.'); B.gravarConfig('dicaLarga', true); },
   aoTocar: () => $('leitor').classList.toggle('imersivo'),
@@ -453,7 +454,7 @@ window.receberDoAndroid = (lista) => tentar(async () => {
 /* ---------- mini tour ---------- */
 const PASSOS = [
   ['Sua estante', 'Os botões do topo mostram os quadrinhos do aparelho, da biblioteca externa ou os dois juntos.', 'estante'],
-  ['Toque no balão', 'O texto cresce na tela. Outro toque fecha.', 'balao'],
+  ['Toque no balão', 'O texto cresce. Toque fora para ir ao próximo balão; toque nele para fechar.', 'balao'],
   ['Toque na cena', 'Ela abre sozinha. Deslize o dedo para ir à próxima cena.', 'cena'],
   ['Mostre os controles', 'Durante a leitura, toque no topo da tela para mudar de página, ajustar o zoom ou sair.', 'topo'],
 ];

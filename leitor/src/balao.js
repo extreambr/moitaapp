@@ -1,7 +1,7 @@
 // Acha o balão de fala que contém o ponto tocado, só olhando os pixels (sem internet, sem IA).
 // Ideia: pega a cor de fundo ao redor do toque, espalha essa cor até o contorno do balão,
 // preenche as letras e confere se o resultado parece um balão (tamanho, forma e texto dentro).
-export function acharBalao(img, px, py) {
+export function acharBalao(img, px, py, rapido) { // rapido: na varredura da página, gasta menos com o que não é balão
   const { data, width: w, height: h } = img;
   px = Math.round(px); py = Math.round(py);
   if (px < 0 || py < 0 || px >= w || py >= h) return null;
@@ -17,14 +17,14 @@ export function acharBalao(img, px, py) {
   }
   const total = (x1 - x0 + 1) * (y1 - y0 + 1);
   const cores = [...caixas.values()].sort((a, b) => b[0] - a[0]).slice(0, 3).filter((c, i) => !i || c[0] > total * 0.12);
-  for (const T of [46, 24]) for (const m of cores) { // em texto denso a cor mais comum pode ser a da letra: tenta também a segunda
-    const b = tentarCor(img, m, T, px, py, x0, x1, y0, y1);
+  for (const T of rapido ? [46] : [46, 24]) for (const m of rapido ? cores.slice(0, 2) : cores) { // em texto denso a cor mais comum pode ser a da letra: tenta também a segunda
+    const b = tentarCor(img, m, T, px, py, x0, x1, y0, y1, rapido);
     if (b) return b;
   }
   return null;
 }
 
-function tentarCor({ data, width: w, height: h }, m, T, px, py, x0, x1, y0, y1) {
+function tentarCor({ data, width: w, height: h }, m, T, px, py, x0, x1, y0, y1, rapido) {
   const N = w * h;
   const cr = m[1] / m[0], cg = m[2] / m[0], cb = m[3] / m[0]; // T: tolerância de cor; a menor separa legenda clara de fundo claro
 
@@ -33,7 +33,7 @@ function tentarCor({ data, width: w, height: h }, m, T, px, py, x0, x1, y0, y1) 
     base[i] = Math.abs(data[j] - cr) < T && Math.abs(data[j + 1] - cg) < T && Math.abs(data[j + 2] - cb) < T ? 1 : 0;
 
   // contorno falhado deixa a cor vazar: repete engrossando os traços até fechar
-  for (const r of T > 30 ? [0, 1, 2, 3, 5] : [0, 1]) {
+  for (const r of rapido ? [0, 2] : T > 30 ? [0, 1, 2, 3, 5] : [0, 1]) {
     let livre = r ? encolher(base, w, h, r) : base;
     let reg = null;
     for (let t = 0; t < 8; t++) { // o miolo de um "a" ou "o" também tem a cor do fundo: pula e tenta o vizinho

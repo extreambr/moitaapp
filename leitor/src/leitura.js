@@ -9,8 +9,8 @@ const comum = (a, b) => (Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a
 const lim = (v, a, b) => Math.min(b, Math.max(a, v));
 
 export class Leitura {
-  constructor(raiz, { aoMudar, aoTocar, aoLarga, aoFim }) {
-    this.raiz = raiz; this.aoMudar = aoMudar; this.aoTocar = aoTocar; this.aoLarga = aoLarga; this.aoFim = aoFim;
+  constructor(raiz, { aoMudar, aoTocar, aoLarga, aoFim, aoAviso }) {
+    this.raiz = raiz; this.aoMudar = aoMudar; this.aoTocar = aoTocar; this.aoLarga = aoLarga; this.aoFim = aoFim; this.aoAviso = aoAviso;
     this.paginas = new Map(); this.dedos = new Map(); this.livro = null; this.ligado = true; this.quadros = true; this.quadro = null; this.qualidade = 'alta';
     this.veu = raiz.querySelector('.veu');
     const o = { passive: false };
@@ -149,11 +149,12 @@ export class Leitura {
   async toque(x, y) {
     const vez = this.vez, p = this.atual, b = this.balao?.getBoundingClientRect(), tinha = Boolean(b);
     if (b && x >= b.left && x <= b.right && y >= b.top && y <= b.bottom) return this.fecharBalao(); // tocou no balão ampliado
+    if (tinha && this.seq?.p === p) return this.seguinte(vez); // tocou fora: vai para o próximo balão
     const r = p?.tela?.getBoundingClientRect(), u = r ? (x - r.left) / r.width : -1, v = r ? (y - r.top) / r.height : -1, naPagina = u >= 0 && v >= 0 && u <= 1 && v <= 1;
     if (this.ligado && naPagina) {
       const o = await pedir({ tipo: 'balao', chave: p.chave, x: u * p.aw, y: v * p.ah });
       if (vez !== this.vez || p !== this.atual || !p.tela) return;
-      if (o) { this.fecharBalao(); this.mostrarBalao(p.tela, { width: p.aw, height: p.ah }, o, p.tela.getBoundingClientRect()); return; }
+      if (o) return this.abrirBalao(p, o, []);
     }
     if (tinha) return this.fecharBalao();
     if (!this.raiz.parentElement.classList.contains('imersivo')) return this.aoTocar(); // controles na tela: some com eles
@@ -165,6 +166,20 @@ export class Leitura {
     if (this.quadros && naPagina && await this.quadroEm(p, u, v, vez)) return;
     if (vez !== this.vez) return;
     if (this.quadro) this.sairQuadro(); else this.aoTocar();
+  }
+
+  abrirBalao(p, o, vistos) {
+    this.fecharBalao(); this.mostrarBalao(p.tela, { width: p.aw, height: p.ah }, o, p.tela.getBoundingClientRect());
+    const s = this.seq = { p, vistos: [...vistos, o] }; // já vai procurando o seguinte, para o próximo toque ser na hora
+    s.prox = pedir({ tipo: 'proximo', chave: p.chave, atual: o, vistos: s.vistos, de: this.dir < 0 });
+  }
+  async seguinte(vez) {
+    let avisou = false;
+    const s = this.seq, demora = setTimeout(() => { if (this.seq === s) { avisou = true; this.aoAviso?.('Procurando o próximo balão…'); } }, 350);
+    const o = await s.prox; clearTimeout(demora); if (avisou) this.aoAviso?.('');
+    if (vez !== this.vez || this.seq !== s || s.p !== this.atual || !s.p.tela) return;
+    if (o) return this.abrirBalao(s.p, o, s.vistos);
+    this.fecharBalao(); this.aoAviso?.('Esse era o último balão da página');
   }
 
   /* ---------- zoom no quadro (cena) ---------- */
@@ -266,7 +281,7 @@ export class Leitura {
     this.raiz.append(c); this.balao = c; this.raiz.classList.add('com-balao');
     if (!reduz()) c.animate([{ transform: `translate(${ox - px}px,${oy - py}px) scale(${1 / amplia})` }, { transform: 'none' }], { duration: 170, easing: 'cubic-bezier(.2,.8,.3,1)' });
   }
-  fecharBalao() { if (!this.balao) return; this.balao.remove(); this.balao = null; this.raiz.classList.remove('com-balao'); }
+  fecharBalao() { this.seq = null; if (!this.balao) return; this.balao.remove(); this.balao = null; this.raiz.classList.remove('com-balao'); }
 }
 
 // Realça as letras: aumenta a diferença entre cada ponto e a média da vizinhança
