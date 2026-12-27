@@ -137,3 +137,4 @@ dialog label:not(.troca){display:block;font-weight:600;margin:14px 0 0}dialog la
 .pastaVazia{margin:0 16px;padding:18px 14px;border:2px dashed var(--fio);border-radius:4px;color:var(--meio)}.acoesPasta{display:flex;flex-wrap:wrap}.cabPasta .editarPasta{text-decoration:underline;text-underline-offset:4px;margin:2px 14px 0 0;padding:0}
 .destinos li button:first-child{flex:1}.ordem small{font-weight:500;color:var(--meio)}
 #toast button{min-height:0;padding:0 0 0 14px;text-decoration:underline;text-underline-offset:4px;color:var(--sol)}
+#toast{pointer-events:none}#toast button{pointer-events:auto}

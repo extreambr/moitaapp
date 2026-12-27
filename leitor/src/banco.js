@@ -32,6 +32,7 @@ async function tx(lojas, modo, f) {
 }
 export const listar = (loja) => tx(loja, 'readonly', (s) => pedido(s.getAll()));
 export const gravar = (loja, v) => tx(loja, 'readwrite', (s) => { s.put(v); });
+export const gravarVarios = (loja, l) => tx(loja, 'readwrite', (s) => { l.forEach((v) => s.put(v)); });
 export const apagar = (loja, k) => tx(loja, 'readwrite', (s) => { s.delete(k); });
 export const gravarLivro = (livro, blob) => tx(['livros', 'arquivos'], 'readwrite', (l, a) => { l.put(livro); a.put(blob, livro.id); });
 const paginasDe = (id) => IDBKeyRange.bound(`${id}:`, `${id}:\uffff`);

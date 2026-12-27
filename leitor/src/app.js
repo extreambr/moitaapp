@@ -30,6 +30,7 @@ function limparTitulo(nome) {
 const externos = () => catalogo.prateleiras.flatMap((p) => p.itens);
 const baixado = (x) => livros.find((l) => l.externoId === x.id);
 function urlCapa(o) {
+  if (o.capaUrl) return o.capaUrl; // iPad: a capa fica em arquivo, fora da memória
   if (o.link) return o.capa ? new URL(o.capa, window.GIBITECA?.demo ? document.baseURI : `${servidor()}/`).href : '';
   if (!o.capaBlob) return '';
   if (!capas.has(o.id)) capas.set(o.id, URL.createObjectURL(o.capaBlob));
@@ -246,12 +247,13 @@ const avisarPreparo = () => document.querySelectorAll('.preparo').forEach((c) =>
 async function preparar1() {
   if (preparando) return; const l = filaPreparo.shift(); if (!l) return;
   const p = preparando = { l, feito: 0, parar: false }; let livro;
-  const parou = () => p.parar || !livros.includes(l), folga = async () => { while (lendo && !parou()) await new Promise((r) => setTimeout(r, 700)); }; // lendo: a página da tela tem prioridade
+  const parou = () => p.parar || !livros.includes(l), folga = async () => { while ((lendo || window.gibLendo) && !parou()) await new Promise((r) => setTimeout(r, 700)); }; // lendo: a página da tela tem prioridade
   try {
     livro = await abrirLivro(await B.lerArquivo(l.id), l.formato); window.AppAndroid?.manterAcesa?.(true);
     for (let i = 0; i < livro.total && !parou(); i++) {
       await folga(); if (parou()) break;
-      if (!(await B.lerAnalise(`${l.id}:${i}`))) { const c = await livro.desenhar(i); await analisarPagina(`${l.id}:${i}`, c); c.width = c.height = 0; }
+      if (livro.analisar) await livro.analisar(l.id, i); // iPad: em código nativo
+      else if (!(await B.lerAnalise(`${l.id}:${i}`))) { const c = await livro.desenhar(i); await analisarPagina(`${l.id}:${i}`, c); c.width = c.height = 0; }
       p.feito = i + 1; avisarPreparo();
     }
     if (!parou()) { l.preparado = true; await B.gravar('livros', l); if (!lendo) toast(`${l.titulo} está pronto para ler`); }
@@ -270,7 +272,7 @@ function fichaInterna(l) {
   const nova = el('input', { type: 'text', placeholder: 'Nome da nova pasta', ariaLabel: 'Nome da nova pasta', hidden: true, maxLength: 80 });
   sel.onchange = () => { nova.hidden = sel.value !== '+'; if (!nova.hidden) nova.focus(); };
   abrirFolha(el('h2', { textContent: 'Editar quadrinho' }), el('label', {}, 'Título', nome), el('label', {}, 'Descrição', desc), el('label', {}, 'Pasta', sel, nova),
-    el('p', { className: 'nota', textContent: `${l.total} páginas, ${tam(l.tamanho)}` }),
+    el('p', { className: 'nota', textContent: `${l.total} ${l.total === 1 ? 'página' : 'páginas'}, ${tam(l.tamanho)}` }),
     marca('Favorito', () => l.favorito, (v) => { l.favorito = v; }), marca('Já li', () => l.lido, (v) => { l.lido = v; }), blocoPreparo(l),
     window.AppAndroid?.procurarAparelhos ? el('div', { className: 'pe' }, bt('Procurar outro dispositivo', 'contorno', () => telaEnviar(l))) : null,
     el('div', { className: 'pe' }, bt('Excluir', 'contorno perigo', () => telaExcluir(l)), bt('Salvar', 'cheio', async () => {
@@ -300,6 +302,7 @@ async function enviarPara(a) {
   const e = envio; if (!e || e.ocupado) return;
   e.ocupado = true; e.lista.replaceChildren(); e.estado.textContent = 'Preparando o arquivo…';
   try {
+    if (window.AppAndroid.enviarDireto) { window.AppAndroid.enviarDireto(a.id, a.ip, a.porta, e.l.arquivo, e.l.tamanho); return; } // iPad: o arquivo já está do lado nativo
     const arq = await B.lerArquivo(e.l.id);
     window.AppAndroid.comecarArquivo();
     for (let i = 0; i < arq.size; i += 524288) {
@@ -314,13 +317,13 @@ window.envioFim = (ok, t) => { if (envio) { envio.ocupado = false; if (envio.est
 /* ---------- receber de outro Gibimania ---------- */
 const chegadas = []; let guardando = false;
 window.recebendo = (nome, pc) => { if (lendo) return; if (pc < 0) toast(`${nome}: o envio parou no meio`); else toast(`Recebendo ${nome}… ${pc}%`, pc < 100); };
-window.chegouQuadrinho = (nome, id) => { chegadas.push([nome, id]); if (lendo) toast('Chegou um quadrinho. Ele entra na estante quando você fechar a leitura.'); guardarChegadas(); };
+window.chegouQuadrinho = (nome, id, url = `/recebido/${id}`) => { chegadas.push([nome, id, url]); if (lendo) toast('Chegou um quadrinho. Ele entra na estante quando você fechar a leitura.'); guardarChegadas(); };
 async function guardarChegadas() {
-  if (guardando || lendo || importando) return; guardando = true; const novos = [];
+  if (guardando || lendo || window.gibLendo || importando) return; guardando = true; const novos = [];
   while (chegadas.length && !lendo) {
-    const [nome, id] = chegadas.shift();
-    try { const r = await fetch(`/recebido/${id}`); if (!r.ok) throw new Error('Não consegui abrir o arquivo recebido'); novos.push(await importarUm(new File([await r.blob()], nome))); }
-    catch (e) { console.error(e); toast(`${nome}: ${e.message}`); } finally { window.AppAndroid?.soltarRecebido(id); }
+    const [nome, id, url] = chegadas.shift();
+    try { const r = await fetch(url); if (!r.ok) throw new Error('Não consegui abrir o arquivo recebido'); novos.push(await importarUm(new File([await r.blob()], nome))); }
+    catch (e) { console.error(e); toast(`${nome}: ${e.message}`); } finally { window.AppAndroid?.soltarRecebido?.(id); }
   }
   guardando = false; if (!novos.length) return;
   if (!lendo) desenhar(); toast(novos.length === 1 ? `${novos[0].titulo} chegou na sua estante` : `${novos.length} quadrinhos chegaram na sua estante`);
@@ -389,7 +392,7 @@ function fichaPasta(p, voltar) {
     el('div', { className: 'dupla' }, sub, bt('Criar', 'contorno', async () => { if (sub.value.trim()) { await criarPrateleira(sub.value.trim(), p.id); desenhar(); toast('Subpasta criada'); sub.value = ''; } })),
     el('div', { className: 'pe' }, bt('Excluir', 'contorno perigo', () => confirmar(`Excluir "${p.nome}"?`, `Os quadrinhos e as subpastas dela continuam no aparelho${p.paiId ? ', na pasta de fora' : ', na estante'}.`, 'Excluir', async () => {
       const fora = prateleiras.some((x) => x.id === p.paiId) ? p.paiId : null;
-      for (const l of livros) if (l.prateleiraId === p.id) { l.prateleiraId = fora; await B.gravar('livros', l); }
+      const dela = livros.filter((l) => l.prateleiraId === p.id); for (const l of dela) l.prateleiraId = fora; await B.gravarVarios('livros', dela);
       for (const f of filhasDe(p.id)) { f.paiId = fora; await B.gravar('prateleiras', f); }
       await B.apagar('prateleiras', p.id); prateleiras = prateleiras.filter((x) => x !== p); desenhar(); })),
     bt('Salvar', 'cheio', async () => {
@@ -430,11 +433,12 @@ function pedirNome(dentro, ids, voltar) { // ids: move esses para a pasta criada
 async function moverPara(ids, d) {
   if ('nova' in d) { pedirNome(d.nova, ids); return; }
   const id = await idDoDestino(d), antes = [];
-  for (const l of livros) if (ids.includes(l.id) && (l.prateleiraId || null) !== id) { antes.push([l, l.prateleiraId || null]); l.prateleiraId = id; await B.gravar('livros', l); }
+  for (const l of livros) if (ids.includes(l.id) && (l.prateleiraId || null) !== id) { antes.push([l, l.prateleiraId || null]); l.prateleiraId = id; }
+  await B.gravarVarios('livros', antes.map(([l]) => l));
   sairSelecao(); desenhar(); const volta = !id && ids.length && pastaDoSite(livros.find((l) => l.id === ids[0]) || {}), onde = id ? caminhoDe(id).join(' / ') : volta ? volta.join(' / ') : SEM_PASTA; // sem pasta minha, vale a do site
   if (!antes.length) { toast(`Já estava em ${onde}`); return; }
   toast(`${antes.length === 1 ? antes[0][0].titulo : `${antes.length} quadrinhos`} em ${onde}`);
-  $('toast').append(el('button', { textContent: 'Desfazer', onclick: () => tentar(async () => { for (const [l, p] of antes) { l.prateleiraId = prateleiras.some((x) => x.id === p) ? p : null; await B.gravar('livros', l); } desenhar(); toast('Desfeito'); }) }));
+  $('toast').append(el('button', { textContent: 'Desfazer', onclick: () => tentar(async () => { for (const [l, p] of antes) l.prateleiraId = prateleiras.some((x) => x.id === p) ? p : null; await B.gravarVarios('livros', antes.map(([l]) => l)); desenhar(); toast('Desfeito'); }) }));
 }
 const chaveLiga = (t, k, f) => { const i = el('input', { type: 'checkbox', checked: conf[k] }); i.onchange = () => tentar(async () => { conf[k] = i.checked; await salvarConf(); f?.(); }); return el('label', { className: 'troca' }, i, t); };
 let aoMudarPasta = null, aposPasta = null;
@@ -465,7 +469,7 @@ function dadosBackup() {
     livros: [...livros.map((l) => ({ arquivo: l.arquivo, tamanho: l.tamanho, total: l.total, prateleira: l.prateleiraId ? caminhoDe(l.prateleiraId) : null, ...Object.fromEntries(CAMPOS.map((k) => [k, l[k] ?? null])) })), ...porVir] };
 }
 function salvarBackup() {
-  const nome = `Gibimania backup ${new Date().toLocaleDateString('sv')}.json`, t = JSON.stringify(dadosBackup());
+  const h = new Date(), nome = `Gibimania backup ${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, '0')}-${String(h.getDate()).padStart(2, '0')}.json`, t = JSON.stringify(dadosBackup());
   if (window.AppAndroid?.salvarTexto) { window.AppAndroid.salvarTexto(nome, t); return; }
   if (noApp) throw new Error('Atualize o aplicativo para salvar o backup');
   const u = URL.createObjectURL(new Blob([t], { type: 'application/json' })); el('a', { href: u, download: nome }).click(); setTimeout(() => URL.revokeObjectURL(u), 9000);
@@ -482,6 +486,7 @@ async function aplicarBackup(b, l) {
   const c = nomesDoBackup(b.prateleira); if (c.length) l.prateleiraId = (await garantirCaminho(c)).id;
   await B.gravar('livros', l);
 }
+window.restaurarTexto = (t) => tentar(() => restaurar(t));
 async function restaurar(texto) {
   let d; try { d = JSON.parse(texto); } catch { d = null; }
   if (d?.app !== 'gibimania' || !Array.isArray(d.livros)) throw new Error('Esse arquivo não é um backup do Gibimania');
@@ -497,7 +502,7 @@ const versao = '__VERSAO_APP__';
 function abrirAjustes() {
   abrirFolha(el('h2', { textContent: 'Ajustes' }), chaveLiga('Ampliar o balão com um toque', 'balao'), chaveLiga('Ampliar o quadro com um toque', 'quadro'), chaveLiga('Ler da direita para a esquerda (mangá)', 'direitaEsquerda'), chaveLiga('Depois do último balão, ir para a próxima página', 'continua'), campoQualidade(), campoPasta(), ...campoReceber(),
     el('h3', { textContent: 'Backup' }), el('p', { className: 'nota', textContent: 'Guarda pastas, favoritos, a página em que você parou e as ordens de balões ajustadas. Os quadrinhos não vão junto.' }),
-    el('div', { className: 'pe' }, bt('Salvar backup', 'contorno', salvarBackup), bt('Restaurar', 'contorno', () => arqBackup.click())),
+    el('div', { className: 'pe' }, bt('Salvar backup', 'contorno', salvarBackup), bt('Restaurar', 'contorno', () => (window.AppAndroid?.escolherBackup ? window.AppAndroid.escolherBackup() : arqBackup.click()))),
     el('p', { className: 'nota', textContent: `Versão ${versao}` }),
     el('div', { className: 'pe' }, bt('Ver o tour', 'contorno', () => { folha.close(); tour(); }), bt('Fechar', 'cheio', () => folha.close())));
 }

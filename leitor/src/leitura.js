@@ -190,11 +190,17 @@ export class Leitura {
     if (vez !== this.vez || this.seq !== s || p !== this.atual || !p.tela) return;
     let k = p.lista.findIndex((b) => mesmoBalao(b, s.o));
     if (k < 0) { this.acrescentar(p, s.o); k = p.lista.indexOf(s.o); } // aberto pelo toque, mas fora da lista: entra nela
-    if (p.lista[k + n]) return this.abrirBalao(p, p.lista[k + n]);
+    if (p.lista[k + n]) { this.largarCena(p, p.lista[k + n]); return this.abrirBalao(p, p.lista[k + n]); }
     this.fecharBalao(); // era o último: só tira o zoom
     const pag = this.i + n; if (!this.continua || pag < 0) return;
     if (pag >= this.livro.total) { this.aoFim?.(n); return; }
     this.soltarQuadro(); this.entrada = n; this.virar(n);
+  }
+  // o balão é de outra cena: a que estava em destaque se fecha e a página volta, na hora (o balão é posicionado sobre ela)
+  largarCena(p, b) {
+    const q = this.quadro; if (!q) return;
+    const x = (b.x + b.texto.x + b.texto.w / 2) / p.aw, y = (b.y + b.texto.y + b.texto.h / 2) / p.ah; if (x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h) return;
+    const v = this.volta; this.soltarQuadro(); clearTimeout(this.fimDesliza); p.tela.style.transition = ''; if (v) this.z = v; this.pintar();
   }
   async avisando(promessa, vale) { // só avisa se demorar
     let avisou = false; const t = setTimeout(() => { if (vale()) { avisou = true; this.aoAviso?.('Procurando o próximo balão…'); } }, 350);
