@@ -1,8 +1,8 @@
 // Tela de leitura: virar página, pinça, e o zoom no balão com um toque.
-import { pedir } from './detector.js';
-import { mesmoBalao } from './baloes.js';
+import { balaoEm, esquecer } from './detector.js';
+import { analisarPagina, guardar, medida, pixels } from './analise.js';
+import { balaoNoPonto, comAjuste, mesmoBalao, noBalao, ordenarBaloes, ordenarQuadros } from './ordem.js';
 
-const LADO_ANALISE = 1100;
 const reduz = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 let contador = 0;
 const fracao = (o, p) => ({ x: o.x / p.aw, y: o.y / p.ah, w: o.w / p.aw, h: o.h / p.ah });
@@ -33,19 +33,19 @@ export class Leitura {
   fechar() {
     this.fecharBalao(); this.dedos.clear(); clearTimeout(this.segura);
     for (const p of this.paginas.values()) this.soltar(p);
-    this.paginas.clear(); if (this.livro) pedir({ tipo: 'esquecer' }); this.vez = (this.vez || 0) + 1; this.livro?.fechar(); this.livro = null;
+    this.paginas.clear(); if (this.livro) esquecer(); this.vez = (this.vez || 0) + 1; this.livro?.fechar(); this.livro = null;
   }
-  soltar(p) { p.morta = true; p.pronta?.([]); p.pronta = null; if (p.chave) pedir({ tipo: 'soltar', chave: p.chave }); p.el.remove(); if (p.tela) p.tela.width = p.tela.height = 0; p.tela = p.cenas = null; }
+  soltar(p) { p.morta = true; p.temCenas([]); p.temBaloes([]); p.falta = false; p.el.remove(); if (p.tela) p.tela.width = p.tela.height = 0; p.tela = null; }
 
   vai(i) {
     this.i = lim(i, 0, this.livro.total - 1); this.dx = 0;
     for (const [k, p] of this.paginas) if (Math.abs(k - this.i) > 1) { this.soltar(p); this.paginas.delete(k); }
     this.carregar(this.i).then(() => { if (this.livro) { this.carregar(this.i + 1); this.carregar(this.i - 1); } });
-    this.zerar(); this.retomarCenas(); this.pintar(); this.aoMudar(this.i); this.listar();
+    this.zerar(); this.retomarCenas(); this.pintar(); this.aoMudar(this.i); this.listar(); this.entrar();
   }
   async carregar(i) {
     if (!this.livro || i < 0 || i >= this.livro.total || this.paginas.has(i)) return;
-    const livro = this.livro, p = { i, el: document.createElement('div'), tela: null };
+    const livro = this.livro, p = { i, el: document.createElement('div'), tela: null }; this.esperar(p);
     p.el.className = 'pag'; p.el.textContent = 'Abrindo página…';
     this.paginas.set(i, p); this.raiz.insertBefore(p.el, this.veu); this.pintar();
     try {
@@ -54,7 +54,7 @@ export class Leitura {
       p.tela = c; p.el.replaceChildren(c); this.preparar(p);
       if (i === this.i) { this.zerar(); this.retomarCenas(); }
       this.pintar();
-    } catch (e) { if (!p.morta) p.el.textContent = `Não consegui abrir a página ${i + 1}`; console.error(e); }
+    } catch (e) { p.temCenas([]); p.temBaloes([]); if (!p.morta) p.el.textContent = `Não consegui abrir a página ${i + 1}`; console.error(e); }
   }
   get atual() { return this.paginas.get(this.i); }
   medidas(t) { const W = this.raiz.clientWidth, H = this.raiz.clientHeight, k = Math.min(W / t.width, H / t.height); return { W, H, w: t.width * k, h: t.height * k }; }
@@ -85,7 +85,7 @@ export class Leitura {
     if (this.quadro) return this.irCena(n);
     this.fecharBalao();
     const alvo = this.i + n;
-    if (alvo < 0 || alvo >= this.livro.total || this.virando) { if (!this.virando) { this.dx = 0; this.pintar(true); } return; }
+    if (alvo < 0 || alvo >= this.livro.total || this.virando) { if (!this.virando) { this.dx = 0; this.pintar(true); if (alvo >= this.livro.total) this.aoFim?.(n); } return; }
     if (reduz()) return this.vai(alvo);
     this.virando = true; this.dx = -n * this.dir * this.raiz.clientWidth; this.pintar(true);
     setTimeout(() => { this.virando = false; if (this.livro) this.vai(alvo); }, 230);
@@ -150,10 +150,12 @@ export class Leitura {
   async toque(x, y) {
     const vez = this.vez, p = this.atual, b = this.balao?.getBoundingClientRect(), tinha = Boolean(b);
     if (b && x >= b.left && x <= b.right && y >= b.top && y <= b.bottom) return this.fecharBalao(); // tocou no balão ampliado
-    if (tinha && this.seq?.p === p) return this.seguinte(vez); // tocou fora: vai para o próximo balão
+    if (tinha && this.seq?.p === p) { // tocou fora: no terço de onde a leitura vem, volta um balão; no resto, avança
+      const R = this.raiz.getBoundingClientRect(), f = (x - R.left) / R.width; return this.seguinte(vez, (this.dir > 0 ? f : 1 - f) < 1 / 3 ? -1 : 1);
+    }
     const r = p?.tela?.getBoundingClientRect(), u = r ? (x - r.left) / r.width : -1, v = r ? (y - r.top) / r.height : -1, naPagina = u >= 0 && v >= 0 && u <= 1 && v <= 1;
     if (this.ligado && naPagina) {
-      const o = await pedir({ tipo: 'balao', chave: p.chave, x: u * p.aw, y: v * p.ah });
+      const o = (p.lista && balaoNoPonto(p.lista, u * p.aw, v * p.ah)) || await this.balaoEm(p, u, v);
       if (vez !== this.vez || p !== this.atual || !p.tela) return;
       if (o) return this.abrirBalao(p, o);
     }
@@ -173,41 +175,62 @@ export class Leitura {
     this.fecharBalao(); this.mostrarBalao(p.tela, { width: p.aw, height: p.ah }, o, p.tela.getBoundingClientRect());
     this.seq = { p, o };
   }
-  async seguinte(vez) {
-    const s = this.seq; let avisou = false;
-    const demora = setTimeout(() => { if (this.seq === s) { avisou = true; this.aoAviso?.('Procurando o próximo balão…'); } }, 350);
-    let l = await s.p.baloes, k = (l || []).findIndex((b) => mesmoBalao(b, s.o));
-    if (k < 0 && s.p.tela) { // aberto pelo toque, mas fora da lista: entra nela
-      l = await (s.p.baloes = this.pedirLista(s.p, s.o)); k = (l || []).findIndex((b) => mesmoBalao(b, s.o));
-    }
-    clearTimeout(demora); if (avisou) this.aoAviso?.('');
-    if (vez !== this.vez || this.seq !== s || s.p !== this.atual || !s.p.tela) return;
-    if (k >= 0 && l[k + 1]) this.abrirBalao(s.p, l[k + 1]); else this.fecharBalao(); // era o último: só tira o zoom
+  /** n: 1 próximo balão, -1 anterior. */
+  async seguinte(vez, n) {
+    const s = this.seq, p = s.p; await this.avisando(p.baloes, () => this.seq === s);
+    if (vez !== this.vez || this.seq !== s || p !== this.atual || !p.tela) return;
+    let k = p.lista.findIndex((b) => mesmoBalao(b, s.o));
+    if (k < 0) { this.acrescentar(p, s.o); k = p.lista.indexOf(s.o); } // aberto pelo toque, mas fora da lista: entra nela
+    if (p.lista[k + n]) return this.abrirBalao(p, p.lista[k + n]);
+    this.fecharBalao(); // era o último: só tira o zoom
+    const pag = this.i + n; if (!this.continua || pag < 0) return;
+    if (pag >= this.livro.total) { this.aoFim?.(n); return; }
+    this.soltarQuadro(); this.entrada = n; this.virar(n);
   }
-  pedirLista(p, extra) { return pedir({ tipo: 'lista', chave: p.chave, de: this.dir < 0, pontos: this.ordens?.[p.i] || [], extra }).then((l) => l || []); }
-  /** A página atual mudou de ordem: monta a lista de novo. */
-  relistar(p) { p.baloes = this.pedirLista(p); return p.baloes; }
-  /** Página inteira na tela, para ajustar a ordem. */
-  mostrarInteira() { this.fecharBalao(); this.soltarQuadro(); this.z = { s: 1, x: 0, y: 0 }; this.dx = 0; this.pintar(); }
-  balaoEm(p, u, v) { return pedir({ tipo: 'balao', chave: p.chave, x: u * p.aw, y: v * p.ah }); }
-  // uma página por vez, primeiro a que está na tela; quem saiu da memória nem começa
-  async listar() {
-    if (this.listando || !this.ligado) return;
-    const p = [this.i, this.i + 1, this.i - 1].map((i) => this.paginas.get(i)).find((q) => q?.tela && q.pronta); if (!p) return;
-    const pronta = p.pronta; p.pronta = null; this.listando = true;
-    try { pronta(await this.pedirLista(p)); } finally { this.listando = false; this.listar(); }
+  async avisando(promessa, vale) { // só avisa se demorar
+    let avisou = false; const t = setTimeout(() => { if (vale()) { avisou = true; this.aoAviso?.('Procurando o próximo balão…'); } }, 350);
+    try { return await promessa; } finally { clearTimeout(t); if (avisou) this.aoAviso?.(''); }
+  }
+  async entrar() { // leitura contínua: abre o primeiro balão da página nova (ou o último, se está voltando)
+    const n = this.entrada, p = this.atual, vez = this.vez; this.entrada = 0; if (!n || !p) return;
+    const vale = () => vez === this.vez && p === this.atual && !this.balao, l = await this.avisando(p.baloes, vale);
+    if (vale() && p.tela && l.length) this.abrirBalao(p, n > 0 ? l[0] : l.at(-1));
   }
 
-  /* ---------- zoom no quadro (cena) ---------- */
-  preparar(p) { // manda a página para o detector, que já adianta a lista de cenas
-    const t = p.tela, k = Math.min(1, LADO_ANALISE / Math.max(t.width, t.height)), c = document.createElement('canvas');
-    c.width = p.aw = Math.round(t.width * k); c.height = p.ah = Math.round(t.height * k); if (p.chave) pedir({ tipo: 'soltar', chave: p.chave }); p.chave = ++contador;
-    const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(t, 0, 0, c.width, c.height);
-    const im = g.getImageData(0, 0, c.width, c.height);
-    pedir({ tipo: 'pagina', chave: p.chave, img: { data: im.data, width: im.width, height: im.height } });
-    p.pronta?.([]); p.baloes = new Promise((ok) => { p.pronta = ok; }); setTimeout(() => this.listar(), 300); // depois das cenas, que são mais urgentes
-    p.cenas = pedir({ tipo: 'cenas', chave: p.chave, de: this.dir < 0 }).then((l) => (l || []).map((o) => fracao(o, p)));
+  /* ---------- quadros e balões de cada página ---------- */
+  esperar(p) { p.cenas = new Promise((ok) => { p.temCenas = ok; }); p.baloes = new Promise((ok) => { p.temBaloes = ok; }); }
+  preparar(p) {
+    [p.aw, p.ah] = medida(p.tela); p.chave = ++contador;
+    if (p.lista) { p.lista = null; this.esperar(p); } // mudou uma opção de leitura
+    p.falta = true; this.listar();
   }
+  // uma página por vez, primeiro a que está na tela; quem saiu da memória nem começa
+  async listar() {
+    if (this.listando || !this.livro) return;
+    const p = [this.i, this.i + 1, this.i - 1].map((i) => this.paginas.get(i)).find((q) => q?.tela && q.falta); if (!p) return;
+    p.falta = false; this.listando = true;
+    const { temCenas, temBaloes } = p, guarda = this.id ? `${this.id}:${p.i}` : null;
+    try {
+      const a = await analisarPagina(guarda, p.tela, (q) => temCenas(ordenarQuadros(q, this.dir < 0).map((o) => fracao(o, p))));
+      if (p.morta) return;
+      p.analise = a; let mudou = false; // balão que a pessoa pôs na ordem e a busca não achou sozinha
+      for (const q of this.ordens?.[p.i] || []) if (p.tela && !a.baloes.some((b) => noBalao(b, q, p.aw, p.ah))) { const b = await this.balaoEm(p, ...q); if (b) { a.baloes.push(b); mudou = true; } }
+      if (mudou && guarda) guardar(guarda, a);
+      temBaloes(this.relistar(p));
+    } catch (e) { console.error(e); p.analise = { quadros: [], baloes: [], w: p.aw, h: p.ah }; p.lista = []; temCenas([]); temBaloes(p.lista); }
+    finally { this.listando = false; this.listar(); }
+  }
+  /** Põe na ordem de leitura o que já foi achado na página. */
+  relistar(p) {
+    const { quadros, baloes } = p.analise, de = this.dir < 0;
+    return p.lista = comAjuste(ordenarBaloes(baloes, ordenarQuadros(quadros, de), de, p.aw), this.ordens?.[p.i] || [], p.aw, p.ah);
+  }
+  acrescentar(p, b) { p.analise.baloes.push(b); if (this.id) guardar(`${this.id}:${p.i}`, p.analise); this.relistar(p); }
+  /** Página inteira na tela, para ajustar a ordem. */
+  mostrarInteira() { this.fecharBalao(); this.soltarQuadro(); this.z = { s: 1, x: 0, y: 0 }; this.dx = 0; this.pintar(); }
+  balaoEm(p, u, v) { return balaoEm(p.chave, () => pixels(p.tela), u * p.aw, v * p.ah); }
+
+  /* ---------- zoom no quadro (cena) ---------- */
   async quadroEm(p, u, v, vez) {
     const l = await Promise.race([p.cenas || [], new Promise((ok) => setTimeout(ok, 4000, []))]);
     if (vez !== this.vez || p !== this.atual || !p.tela) return true; // outra ação começou enquanto procurava

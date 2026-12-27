@@ -14,7 +14,7 @@ const { version } = JSON.parse(fs.readFileSync(de('package.json')));
 fs.writeFileSync(path.join(saida, 'app.js'), fs.readFileSync(path.join(saida, 'app.js'), 'utf8').replace('__VERSAO_APP__', version));
 await build({ entryPoints: [de('leitor/src/capa-admin.js')], outfile: de('server/public/admin/capa.js'), bundle: true, format: 'esm', minify: true, target: 'chrome100', legalComments: 'none',
   external: ['module', 'fs', 'path', 'url'], define: { 'process.env.NODE_ENV': '"production"' } });
-for (const f of ['index.html', 'app.css', 'config.js', 'manifest.webmanifest']) fs.copyFileSync(de('leitor', f), path.join(saida, f));
+for (const f of ['index.html', 'app.css', 'config.js', 'manifest.webmanifest', 'detector.wasm']) fs.copyFileSync(de('leitor', f), path.join(saida, f));
 for (const d of ['icones', 'exemplo']) fs.cpSync(de('leitor', d), path.join(saida, d), { recursive: true });
 fs.copyFileSync(mod('pdfjs-dist/legacy/build/pdf.worker.min.mjs'), path.join(saida, 'pdf.worker.js'));
 fs.copyFileSync(mod('node-unrar-js/esm/js/unrar.wasm'), path.join(saida, 'unrar.wasm'));

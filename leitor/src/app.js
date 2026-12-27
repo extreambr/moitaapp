@@ -2,6 +2,7 @@ import * as B from './banco.js';
 import { abrirLivro, preparar, miniatura, primeiraPagina } from './arquivo.js';
 import { Leitura } from './leitura.js';
 import { casar, casarTodos } from './casar.js';
+import { analisarPagina } from './analise.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...f) => { const e = Object.assign(document.createElement(tag), props); e.append(...f.filter((x) => x != null)); return e; };
@@ -11,7 +12,7 @@ const chave = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').
 const noApp = Boolean(window.AppAndroid);
 
 let livros = [], prateleiras = [], catalogo = { prateleiras: [] }, erroRede = '';
-let conf = { interna: true, externa: true, balao: true, quadro: true, qualidade: 'alta', direitaEsquerda: false };
+let conf = { interna: true, externa: true, balao: true, quadro: true, qualidade: 'alta', direitaEsquerda: false, continua: false };
 const capas = new Map(); // id -> objectURL
 
 /* ---------- utilidades ---------- */
@@ -126,9 +127,12 @@ function desenhar() {
   $('estante').replaceChildren(...filhos);
 }
 function desenharInicio(raiz, filhos) {
-  const ultimo = livros.filter((l) => l.lidoEm && l.pagina < l.total - 1).sort((a, b) => b.lidoEm - a.lidoEm)[0];
+  const [ultimo, ...outros] = livros.filter((l) => l.lidoEm && !l.lido && l.pagina < l.total - 1).sort((a, b) => b.lidoEm - a.lidoEm);
   if (ultimo && conf.interna) filhos.push(el('button', { id: 'continuar', onclick: () => ler(ultimo) }, capaDe(ultimo),
     el('div', {}, el('h2', { textContent: ultimo.titulo }), el('p', { textContent: `Continuar da página ${ultimo.pagina + 1} de ${ultimo.total}` }), trilho(ultimo))));
+  const fila = (nome, l) => { if (l.length && conf.interna) filhos.push(el('section', {}, el('div', { className: 'cab' }, el('h2', { textContent: nome }, el('small', { textContent: l.length }))), el('div', { className: 'fila' }, ...l.map(gibi)))); };
+  fila('Continuar lendo', outros.slice(0, 12));
+  fila('Favoritos', livros.filter((l) => l.favorito).sort((a, b) => porNome.compare(a.titulo, b.titulo)));
   for (const p of raiz.filhas) {
     const total = todosDe(p).length, abre = p.filhas.length || p.descricao || total > 6;
     filhos.push(el('section', {}, el('div', { className: 'cab' }, el('h2', { textContent: p.nome }, el('small', { textContent: total })), abre ? el('button', { textContent: 'Ver tudo', ariaLabel: `Ver tudo de ${p.nome}`, onclick: () => abrirPasta([p.chave]) }) : null),
@@ -152,9 +156,11 @@ function desenharBusca(raiz, q, filhos) { // acha pelo título e também pelo no
   ver(raiz, [], false);
 }
 const trilho = (l) => el('span', { className: 'trilho' }, el('i', { style: `width:${Math.round(((l.pagina + 1) / l.total) * 100)}%` }));
+const ESTRELA = '<svg viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9L6.7 20l1.1-6L3.4 9.8l6-.8z"/></svg>';
 function gibi(o) {
   const c = capaDe(o);
-  if (o.link) c.append(el('span', { className: 'selo', textContent: jaBaixados.has(o.id) ? 'Já baixado' : 'Telegram' })); else if (o.lidoEm) c.append(trilho(o));
+  if (o.link) c.append(el('span', { className: 'selo', textContent: jaBaixados.has(o.id) ? 'Já baixado' : 'Telegram' })); else if (o.lido) c.append(el('span', { className: 'selo lido', textContent: 'Lido' })); else if (o.lidoEm) c.append(trilho(o));
+  if (o.favorito) c.append(el('span', { className: 'estrela', innerHTML: ESTRELA }));
   return el('div', { className: 'gibi' },
     el('button', { ariaLabel: `${o.link ? 'Ver' : 'Ler'} ${o.titulo}`, onclick: () => (o.link ? fichaExterna(o) : ler(o)) }, c),
     el('span', { className: 'tabua', style: 'display:block;margin:0 -7px' }),
@@ -165,7 +171,9 @@ function gibi(o) {
 /* ---------- folhas (painéis de baixo) ---------- */
 const folha = $('folha');
 function abrirFolha(...f) { excluindo = null; $('conteudo').replaceChildren(...f.filter(Boolean)); if (!folha.open) { folha.showModal(); marcarVolta(); } folha.scrollTop = 0; }
-folha.addEventListener('click', (e) => { if (e.target === folha) folha.close(); });
+let tocouFora = false; // o toque que abriu o painel não pode fechá-lo: só vale se começou fora dele
+folha.addEventListener('pointerdown', (e) => { tocouFora = e.target === folha; });
+folha.addEventListener('click', (e) => { if (e.target === folha && tocouFora) folha.close(); tocouFora = false; });
 const bt = (t, cls, f) => el('button', { type: 'button', textContent: t, className: cls, onclick: () => tentar(f) });
 const tam = (b) => (b ? `${(b / 1048576).toFixed(1).replace('.', ',')} MB` : '');
 
@@ -195,7 +203,40 @@ function fichaExterna(x) {
 }
 let ligando = null;
 
+/* ---------- preparar para leitura: acha os balões de todas as páginas antes de ler ---------- */
+let filaPreparo = [], preparando = null; // { l, feito, parar }
+const textoPreparo = (l) => (preparando?.l === l ? `Preparando… ${preparando.feito} de ${l.total} páginas` : filaPreparo.includes(l) ? 'Na fila para preparar' : l.preparado ? 'Pronto: os balões deste quadrinho já foram achados.' : 'Acha os balões de todas as páginas antes, para a leitura não esperar.');
+function blocoPreparo(l) {
+  const caixa = el('div', { className: 'preparo' }), nota = el('p', { className: 'nota' });
+  const pinta = () => {
+    const ativo = preparando?.l === l || filaPreparo.includes(l); nota.textContent = textoPreparo(l);
+    caixa.replaceChildren(...(l.preparado && !ativo ? [] : [el('div', { className: 'pe' }, bt(ativo ? 'Parar de preparar' : 'Preparar para leitura', 'contorno', () => {
+      if (!ativo) { filaPreparo.push(l); preparar1(); } else if (preparando?.l === l) preparando.parar = true; else filaPreparo = filaPreparo.filter((x) => x !== l);
+      avisarPreparo();
+    }))]), nota);
+  };
+  caixa.pinta = pinta; pinta(); return caixa;
+}
+const avisarPreparo = () => document.querySelectorAll('.preparo').forEach((c) => c.pinta());
+async function preparar1() {
+  if (preparando) return; const l = filaPreparo.shift(); if (!l) return;
+  const p = preparando = { l, feito: 0, parar: false }; let livro;
+  const parou = () => p.parar || !livros.includes(l), folga = async () => { while (lendo && !parou()) await new Promise((r) => setTimeout(r, 700)); }; // lendo: a página da tela tem prioridade
+  try {
+    livro = await abrirLivro(await B.lerArquivo(l.id), l.formato); window.AppAndroid?.manterAcesa?.(true);
+    for (let i = 0; i < livro.total && !parou(); i++) {
+      await folga(); if (parou()) break;
+      if (!(await B.lerAnalise(`${l.id}:${i}`))) { const c = await livro.desenhar(i); await analisarPagina(`${l.id}:${i}`, c); c.width = c.height = 0; }
+      p.feito = i + 1; avisarPreparo();
+    }
+    if (!parou()) { l.preparado = true; await B.gravar('livros', l); if (!lendo) toast(`${l.titulo} está pronto para ler`); }
+  } catch (e) { console.error(e); toast(`Não consegui preparar ${l.titulo}`); }
+  finally { livro?.fechar(); preparando = null; window.AppAndroid?.manterAcesa?.(false); avisarPreparo(); preparar1(); }
+}
+const caixinha = (t, v, f) => { const i = el('input', { type: 'checkbox', checked: Boolean(v) }); i.onchange = () => tentar(() => f(i.checked)); return el('label', { className: 'troca' }, i, t); };
+
 function fichaInterna(l) {
+  const marca = (t, ler1, por) => caixinha(t, ler1(), async (v) => { por(v); await B.gravar('livros', l); desenhar(); });
   const nome = el('input', { type: 'text', value: l.titulo, maxLength: 200 });
   const desc = el('textarea', { value: l.descricao || '', rows: 4, maxLength: 4000 });
   const sel = el('select', {}, el('option', { value: '', textContent: 'Sem prateleira' }), ...prateleiras.map((p) => el('option', { value: p.id, textContent: p.nome })), el('option', { value: '+', textContent: 'Nova prateleira…' }));
@@ -204,6 +245,7 @@ function fichaInterna(l) {
   sel.onchange = () => { nova.hidden = sel.value !== '+'; if (!nova.hidden) nova.focus(); };
   abrirFolha(el('h2', { textContent: 'Editar quadrinho' }), el('label', {}, 'Título', nome), el('label', {}, 'Descrição', desc), el('label', {}, 'Prateleira', sel, nova),
     el('p', { className: 'nota', textContent: `${l.total} páginas, ${tam(l.tamanho)}` }),
+    marca('Favorito', () => l.favorito, (v) => { l.favorito = v; }), marca('Já li', () => l.lido, (v) => { l.lido = v; }), blocoPreparo(l),
     window.AppAndroid?.procurarAparelhos ? el('div', { className: 'pe' }, bt('Enviar para o iPad', 'contorno', () => telaEnviar(l))) : null,
     el('div', { className: 'pe' }, bt('Excluir', 'contorno perigo', () => telaExcluir(l)), bt('Salvar', 'cheio', async () => {
       let p = sel.value;
@@ -308,9 +350,47 @@ function campoQualidade(depois) {
   s.value = conf.qualidade; s.onchange = () => tentar(async () => { conf.qualidade = s.value; await salvarConf(); depois?.(); });
   return el('label', {}, 'Qualidade do zoom', s);
 }
+/* ---------- backup ---------- */
+const arqBackup = el('input', { type: 'file' });
+arqBackup.onchange = () => { const f = arqBackup.files[0]; arqBackup.value = ''; if (f) tentar(async () => restaurar(await f.text())); };
+const CAMPOS = ['titulo', 'descricao', 'pagina', 'lidoEm', 'lido', 'favorito', 'ordens'];
+function dadosBackup() {
+  return { app: 'gibimania', versao: 1, feitoEm: new Date().toISOString(), ajustes: conf, prateleiras: prateleiras.map((p) => p.nome),
+    livros: [...livros.map((l) => ({ arquivo: l.arquivo, tamanho: l.tamanho, total: l.total, prateleira: prateleiras.find((p) => p.id === l.prateleiraId)?.nome || null, ...Object.fromEntries(CAMPOS.map((k) => [k, l[k] ?? null])) })), ...porVir] };
+}
+function salvarBackup() {
+  const nome = `Gibimania backup ${new Date().toLocaleDateString('sv')}.json`, t = JSON.stringify(dadosBackup());
+  if (window.AppAndroid?.salvarTexto) { window.AppAndroid.salvarTexto(nome, t); return; }
+  if (noApp) throw new Error('Atualize o aplicativo para salvar o backup');
+  const u = URL.createObjectURL(new Blob([t], { type: 'application/json' })); el('a', { href: u, download: nome }).click(); setTimeout(() => URL.revokeObjectURL(u), 9000);
+}
+window.textoSalvo = (r) => toast(r === 'ok' ? 'Backup salvo' : r === 'erro' ? 'Não consegui salvar o backup' : '');
+let porVir = []; // do backup, à espera de o quadrinho ser aberto neste aparelho
+const mesmoArquivo = (a, l) => a.arquivo === l.arquivo && a.tamanho === l.tamanho;
+async function aplicarBackup(b, l) {
+  const novo = (b.lidoEm || 0) >= (l.lidoEm || 0); // vale a leitura mais recente
+  if (novo) { l.pagina = Math.min(Math.max(0, b.pagina | 0), l.total - 1); l.lidoEm = b.lidoEm || l.lidoEm || null; }
+  l.lido = Boolean(l.lido || b.lido); l.favorito = Boolean(l.favorito || b.favorito); l.ordens = { ...(b.ordens || {}), ...(l.ordens || {}) };
+  if (typeof b.titulo === 'string' && b.titulo) l.titulo = b.titulo; if (typeof b.descricao === 'string' && b.descricao) l.descricao = b.descricao;
+  if (typeof b.prateleira === 'string' && b.prateleira) l.prateleiraId = (await criarPrateleira(b.prateleira)).id;
+  await B.gravar('livros', l);
+}
+async function restaurar(texto) {
+  let d; try { d = JSON.parse(texto); } catch { d = null; }
+  if (d?.app !== 'gibimania' || !Array.isArray(d.livros)) throw new Error('Esse arquivo não é um backup do Gibimania');
+  for (const n of Array.isArray(d.prateleiras) ? d.prateleiras : []) if (typeof n === 'string' && n.trim()) await criarPrateleira(n.trim());
+  for (const k of Object.keys(conf)) if (typeof d.ajustes?.[k] === typeof conf[k]) conf[k] = d.ajustes[k];
+  await salvarConf(); let ja = 0; const faltam = [];
+  for (const b of d.livros) { if (!b || typeof b.arquivo !== 'string') continue; const l = livros.find((x) => mesmoArquivo(b, x)); if (l) { await aplicarBackup(b, l); ja++; } else faltam.push(b); }
+  porVir = [...porVir.filter((b) => !faltam.some((x) => mesmoArquivo(x, b))), ...faltam]; await B.gravarConfig('porVir', porVir);
+  folha.close(); desenhar(); toast(`Backup restaurado em ${ja} ${ja === 1 ? 'quadrinho' : 'quadrinhos'}.${faltam.length ? ` Outros ${faltam.length} voltam ao lugar quando você abrir os arquivos.` : ''}`);
+}
+
 const versao = '__VERSAO_APP__';
 function abrirAjustes() {
-  abrirFolha(el('h2', { textContent: 'Ajustes' }), chaveLiga('Ampliar o balão com um toque', 'balao'), chaveLiga('Ampliar o quadro com um toque', 'quadro'), chaveLiga('Ler da direita para a esquerda (mangá)', 'direitaEsquerda'), campoQualidade(), campoPasta(),
+  abrirFolha(el('h2', { textContent: 'Ajustes' }), chaveLiga('Ampliar o balão com um toque', 'balao'), chaveLiga('Ampliar o quadro com um toque', 'quadro'), chaveLiga('Ler da direita para a esquerda (mangá)', 'direitaEsquerda'), chaveLiga('Depois do último balão, ir para a próxima página', 'continua'), campoQualidade(), campoPasta(),
+    el('h3', { textContent: 'Backup' }), el('p', { className: 'nota', textContent: 'Guarda prateleiras, favoritos, a página em que você parou e as ordens de balões ajustadas. Os quadrinhos não vão junto.' }),
+    el('div', { className: 'pe' }, bt('Salvar backup', 'contorno', salvarBackup), bt('Restaurar', 'contorno', () => arqBackup.click())),
     el('p', { className: 'nota', textContent: `Versão ${versao}` }),
     el('div', { className: 'pe' }, bt('Ver o tour', 'contorno', () => { folha.close(); tour(); }), bt('Fechar', 'cheio', () => folha.close())));
 }
@@ -358,6 +438,7 @@ async function importarUm(a, ext) {
     const l = { id: uid(), titulo: ext?.titulo || limparTitulo(a.name), descricao: ext?.descricao || '', arquivo: a.name, tamanho: a.size, formato, total: livro.total, pagina: 0,
       prateleiraId: null, externoId: ext && !baixado(ext) ? ext.id : null, capaBlob: await miniatura(c), lidoEm: null, criadoEm: Date.now() };
     await B.gravarLivro(l, new Blob([blob])); livros.push(l);
+    const b = porVir.find((x) => mesmoArquivo(x, l)); if (b) { await aplicarBackup(b, l); porVir = porVir.filter((x) => x !== b); await B.gravarConfig('porVir', porVir); }
     if (ext && !ext.capa) enviarCapaAoSite(ext.id, l.capaBlob);
     return l;
   } finally { livro.fechar(); }
@@ -383,26 +464,43 @@ addEventListener('drop', (e) => {
 let lendo = null, trava = null, tGrava;
 const leitura = new Leitura($('palco'), {
   aoAviso: (t) => toast(t),
-  aoFim: (n) => toast(n > 0 ? 'Fim do quadrinho' : 'Esta é a primeira cena'),
+  aoFim: (n) => { if (n > 0) telaFim(); else toast('Esta é a primeira cena'); },
   aoLarga: async () => { if (await B.lerConfig('dicaLarga')) return; toast('Cena larga: vire o celular de lado para ver maior.'); B.gravarConfig('dicaLarga', true); },
   aoTocar: () => $('leitor').classList.toggle('imersivo'),
   aoMudar: (i) => {
-    if (!lendo) return; lendo.pagina = i; lendo.lidoEm = Date.now();
+    if (!lendo) return; lendo.pagina = i; lendo.lidoEm = Date.now(); if (i === lendo.total - 1) lendo.lido = true;
     $('regua').value = i + 1; $('contagem').textContent = `${i + 1} / ${lendo.total}`;
     clearTimeout(tGrava); const l = lendo; tGrava = setTimeout(() => B.gravar('livros', l).catch(console.error), 400);
   },
 });
-async function ler(l) {
+async function ler(l, seguida) { // seguida: já está no leitor, vinda da edição anterior
   await tentar(async () => {
     const livro = await abrirLivro(await B.lerArquivo(l.id), l.formato);
-    lendo = l; leitura.ordens = l.ordens ||= {}; l.total = livro.total; $('nomeLivro').textContent = l.titulo;
+    lendo = l; leitura.ordens = l.ordens ||= {}; leitura.id = l.id; leitura.continua = conf.continua;
+    if (l.lido && l.pagina >= livro.total - 1) l.pagina = 0; // já terminou: lê de novo do começo
+    l.total = livro.total; $('nomeLivro').textContent = l.titulo;
     const r = $('regua'); r.max = l.total; r.disabled = l.total < 2; r.style.direction = conf.direitaEsquerda ? 'rtl' : '';
-    $('leitor').hidden = false; $('leitor').classList.add('imersivo'); document.body.style.overflow = 'hidden'; marcarVolta();
+    $('leitor').hidden = false; $('leitor').classList.add('imersivo'); document.body.style.overflow = 'hidden'; if (!seguida) marcarVolta();
     leitura.ligado = conf.balao; leitura.quadros = conf.quadro; leitura.qualidade = conf.qualidade; leitura.abrir(livro, l.pagina, conf.direitaEsquerda);
     window.AppAndroid?.tela(true); navigator.wakeLock?.request('screen').then((t) => { trava = t; }).catch(() => {});
     if (!(await B.lerConfig('dica2')) && !(await B.lerConfig('tour'))) { toast('Toque em um balão ou em um quadro para ampliar. Toque no topo da tela para ver os controles.'); B.gravarConfig('dica2', true); }
   });
 }
+/* fim da revista: oferece a próxima da mesma pasta */
+function proximaDe(l) {
+  let achou = null;
+  const ver = (n) => { const i = n.itens.indexOf(l); if (i >= 0) achou = [n, i]; n.filhas.forEach(ver); }; ver(montarArvore());
+  if (!achou) return null;
+  const [n, i] = achou, serie = (t) => chave(t).replace(/\d+/g, '').replace(/[^a-z]+/g, ' ').trim(), solto = n.nome === 'Sem prateleira';
+  return n.itens.slice(i + 1).find((x) => !solto || serie(x.titulo) === serie(l.titulo)) || null; // solto na estante: só se for da mesma série
+}
+function telaFim() {
+  const l = lendo, x = l && proximaDe(l); if (!l) return;
+  abrirFolha(el('h2', { textContent: 'Fim do quadrinho' }),
+    x ? el('div', { className: 'ficha' }, el('div', { className: 'ladoCapa' }, capaDe(x)), el('div', {}, el('p', { className: 'nota', textContent: 'A próxima desta pasta' }), el('h2', { textContent: x.titulo }), x.link && !jaBaixados.has(x.id) ? el('p', { className: 'nota', textContent: 'Ainda não está no aparelho.' }) : null)) : el('p', { textContent: 'Não há outra depois desta na mesma pasta.' }),
+    el('div', { className: 'pe' }, bt('Voltar à estante', 'contorno', () => { folha.close(); setTimeout(() => history.back(), 80); }), x ? bt(x.link ? 'Ver a próxima' : 'Ler a próxima', 'cheio', () => { folha.close(); setTimeout(() => { if (x.link) { history.back(); setTimeout(() => fichaExterna(x), 120); } else trocarLivro(x); }, 80); }) : null));
+}
+async function trocarLivro(x) { clearTimeout(tGrava); await B.gravar('livros', lendo).catch(console.error); await ler(x, true); }
 function fecharLeitor() {
   fecharOrdem();
   leitura.fechar(); lendo = null; $('leitor').hidden = true; document.body.style.overflow = ''; $('toast').textContent = '';
@@ -413,8 +511,8 @@ $('regua').oninput = (e) => { $('contagem').textContent = `${e.target.value} / $
 $('regua').onchange = (e) => leitura.vai(e.target.value - 1);
 $('voltar').onclick = () => history.back();
 $('opcoesLivro').onclick = () => {
-  const refaz = () => { leitura.ligado = conf.balao; leitura.quadros = conf.quadro; leitura.qualidade = conf.qualidade; leitura.fecharBalao(); if (leitura.quadro) leitura.sairQuadro(); leitura.dir = conf.direitaEsquerda ? -1 : 1; leitura.paginas.forEach((p) => { if (p.tela) leitura.preparar(p); }); leitura.pintar(); $('regua').style.direction = conf.direitaEsquerda ? 'rtl' : ''; };
-  abrirFolha(el('h2', { textContent: 'Leitura' }), chaveLiga('Ampliar o balão com um toque', 'balao', refaz), chaveLiga('Ampliar o quadro com um toque', 'quadro', refaz), chaveLiga('Ler da direita para a esquerda (mangá)', 'direitaEsquerda', refaz), campoQualidade(refaz),
+  const refaz = () => { leitura.ligado = conf.balao; leitura.quadros = conf.quadro; leitura.qualidade = conf.qualidade; leitura.continua = conf.continua; leitura.fecharBalao(); if (leitura.quadro) leitura.sairQuadro(); leitura.dir = conf.direitaEsquerda ? -1 : 1; leitura.paginas.forEach((p) => { if (p.tela) leitura.preparar(p); }); leitura.pintar(); $('regua').style.direction = conf.direitaEsquerda ? 'rtl' : ''; };
+  abrirFolha(el('h2', { textContent: 'Leitura' }), chaveLiga('Ampliar o balão com um toque', 'balao', refaz), chaveLiga('Ampliar o quadro com um toque', 'quadro', refaz), chaveLiga('Ler da direita para a esquerda (mangá)', 'direitaEsquerda', refaz), chaveLiga('Depois do último balão, ir para a próxima página', 'continua', refaz), campoQualidade(refaz),
     conf.balao ? el('div', { className: 'pe' }, bt('Ajustar ordem dos balões', 'contorno', () => { folha.close(); setTimeout(ajustarOrdem, 60); })) : null,
     el('p', { className: 'nota', textContent: 'Toque no topo da tela para ver estes controles. Balão ou quadro que não abre com um toque? Segure o dedo no lugar ou use a pinça para dar zoom.' }), el('div', { className: 'pe' }, bt('Fechar', 'cheio', () => folha.close())));
 };
@@ -453,7 +551,7 @@ $('ordemPagina').onclick = (e) => tentar(async () => {
 });
 $('ordemSai').onclick = fecharOrdem;
 $('ordemSalva').onclick = () => tentar(async () => {
-  const { p } = ordem; lendo.ordens[p.i] = naOrdem(ordem).map((b) => centroDe(b, p)); leitura.relistar(p);
+  const { p } = ordem; lendo.ordens[p.i] = naOrdem(ordem).map((b) => centroDe(b, p)); ordem.l.filter((b) => !p.analise.baloes.includes(b)).forEach((b) => leitura.acrescentar(p, b)); leitura.relistar(p);
   await B.gravar('livros', lendo); fecharOrdem(); toast('Ordem salva para esta página');
 });
 $('ordemAuto').onclick = () => tentar(async () => {
@@ -502,7 +600,7 @@ window.receberDoAndroid = (lista) => tentar(async () => {
 /* ---------- mini tour ---------- */
 const PASSOS = [
   ['Sua estante', 'Os botões do topo mostram os quadrinhos do aparelho, da biblioteca externa ou os dois juntos.', 'estante'],
-  ['Toque no balão', 'O texto cresce. Toque fora para ir ao próximo balão; toque nele para fechar.', 'balao'],
+  ['Toque no balão', 'O texto cresce. Toque à direita para o próximo balão, à esquerda para voltar, e nele para fechar.', 'balao'],
   ['Toque na cena', 'Ela abre sozinha. Deslize o dedo para ir à próxima cena.', 'cena'],
   ['Mostre os controles', 'Durante a leitura, toque no topo da tela para mudar de página, ajustar o zoom ou sair.', 'topo'],
 ];
@@ -537,7 +635,7 @@ async function exemplo() { // um gibi curto que ensina a usar o app, só na prim
 const guarda = await B.abrirBanco();
   conf = { ...conf, ...(await B.lerConfig('ajustes', {})) };
   livros = await B.listar('livros'); prateleiras = (await B.listar('prateleiras')).sort((a, b) => a.ordem - b.ordem);
-  catalogo = await B.lerConfig('catalogo', catalogo);
+  catalogo = await B.lerConfig('catalogo', catalogo); porVir = await B.lerConfig('porVir', []);
   desenhar();
   await exemplo().catch(console.error); $('toast').textContent = '';
   if (!(await B.lerConfig('tour')) && !lendo && !importando) tour();

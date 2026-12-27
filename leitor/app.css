@@ -116,3 +116,5 @@ dialog label:not(.troca){display:block;font-weight:600;margin:14px 0 0}dialog la
 .ordemPe{position:absolute;left:0;right:0;bottom:0;background:#08090bf2;padding:10px 14px calc(12px + var(--baixo))}.ordemPe p{margin:0 0 8px;font-weight:600}.ordemPe .pe{margin:0;display:flex;gap:8px}.ordemPe .pe button{flex:1;padding-inline:6px}
 .ordemPe .contorno{background:transparent;color:#fff;border-color:#fff}.ordemPe button:disabled{opacity:.4}
 .ordemPe .cheio{background:var(--sol);color:#111}.ordemPe p{min-height:1.3em}.ordenando #palco{bottom:calc(112px + var(--baixo))}
+.estrela{position:absolute;left:4px;top:4px;width:28px;height:28px;border-radius:50%;background:#111216;display:grid;place-items:center}.estrela svg{width:18px;height:18px;fill:var(--sol);stroke:var(--sol)}
+.selo.lido{background:var(--sol);color:#111}

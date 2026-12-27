@@ -1,28 +1,37 @@
-// Fala com o detector em segundo plano: um trabalhador para os toques (resposta rápida) e outro para a
-// lista de cenas (demorada). Se o aparelho não permitir, faz na própria tela.
+// Fala com o detector em segundo plano: um trabalhador para os toques (resposta rápida) e outro para analisar
+// páginas inteiras. Se o aparelho não permitir, faz na própria tela.
+const wasm = new URL('detector.wasm', document.baseURI).href;
 let aqui = null;
-const local = (m) => (aqui ??= import('./detector-worker.js')).then((d) => d.responder(m)).catch(() => null);
-function criar() {
-  let w = null, n = 0; const espera = new Map(), paginas = [];
+const local = (m) => (aqui ??= import('./detector-worker.js')).then((d) => d.responder({ ...m, wasm })).catch(() => null);
+function criar(aoPerder) {
+  let w = null, n = 0; const espera = new Map();
   try {
     w = new Worker(new URL('detector.js', document.baseURI));
     w.onmessage = ({ data }) => { espera.get(data.n)?.ok(data.r); espera.delete(data.n); };
-    w.onerror = (e) => {
-      console.warn('Detector em segundo plano indisponível', e.message); w = null;
-      const pend = [...espera.values()]; espera.clear();
-      Promise.all(paginas.map(local)).then(() => pend.forEach((p) => local(p.m).then(p.ok)));
+    w.onerror = async (e) => {
+      console.warn('Detector em segundo plano indisponível', e.message); w = null; aoPerder?.();
+      const pend = [...espera.values()]; espera.clear(); for (const p of pend) p.ok(await local(p.m));
     };
   } catch { w = null; }
   return (m) => {
-    if (m.tipo === 'pagina') { paginas.push(m); } else if (m.tipo === 'soltar') { const i = paginas.findIndex((p) => p.chave === m.chave); if (i >= 0) paginas.splice(i, 1); } else if (m.tipo === 'esquecer') paginas.length = 0;
     if (!w) return local(m);
-    return new Promise((ok) => { const k = ++n; espera.set(k, { ok, m }); w.postMessage({ ...m, n: k }); });
+    return new Promise((ok) => { const k = ++n; espera.set(k, { ok, m }); w.postMessage({ ...m, wasm, n: k }); });
   };
 }
-const toques = criar(), cenas = criar(), listas = criar(); // listas: todos os balões da página, a mais demorada
-export function pedir(m) {
-  if (m.tipo === 'cenas') return cenas(m);
-  if (m.tipo === 'lista') return listas(m);
-  if (['pagina', 'soltar', 'esquecer'].includes(m.tipo)) { cenas(m); listas(m); }
-  return toques(m);
+let noToque = null; // página que o trabalhador dos toques já tem
+const toques = criar(() => { noToque = null; }), fundo = criar();
+/** Balão que contém o ponto. `pixels` só é chamada se a página ainda não foi mandada. */
+export function balaoEm(chave, pixels, x, y) {
+  const img = noToque === chave ? undefined : pixels(); noToque = chave;
+  return toques({ tipo: 'balao', img, x, y });
+}
+export function esquecer() { if (noToque !== null) { noToque = null; toques({ tipo: 'esquecer' }); } }
+let fila = Promise.resolve();
+/** Quadros e balões da página, sem ordem. aoQuadros recebe os quadros antes, porque saem mais rápido. */
+export function analisar(img, aoQuadros) {
+  const f = fila.then(async () => {
+    const quadros = (await fundo({ tipo: 'cenas', img })) || []; aoQuadros?.(quadros);
+    return { quadros, baloes: await fundo({ tipo: 'todos' }) }; // baloes null: não deu para procurar
+  });
+  fila = f.catch(() => {}); return f;
 }

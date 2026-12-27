@@ -47,7 +47,7 @@ import java.util.Map;
 public class MainActivity extends Activity {
     // Endereço interno: nunca vai à rede, é respondido por shouldInterceptRequest.
     private static final String HOST = "app.gibiteca.local";
-    private static final int ESCOLHER = 1, MUDAR_PASTA = 2;
+    private static final int ESCOLHER = 1, MUDAR_PASTA = 2, SALVAR = 3;
     private static final String ARMAZENAMENTO = "com.android.externalstorage.documents";
     private static final Map<String, String> TIPOS = new HashMap<>();
     static {
@@ -161,6 +161,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int pedido, int resultado, Intent d) {
         super.onActivityResult(pedido, resultado, d);
+        if (pedido == SALVAR) { gravarTexto(resultado == RESULT_OK && d != null ? d.getData() : null); return; }
         if (pedido == MUDAR_PASTA) {
             Uri t = resultado == RESULT_OK && d != null ? d.getData() : null;
             if (t != null) {
@@ -178,6 +179,23 @@ public class MainActivity extends Activity {
         List<Uri> us = resultado == RESULT_OK && d != null ? uris(d) : new ArrayList<Uri>();
         escolha.onReceiveValue(us.isEmpty() ? null : us.toArray(new Uri[0]));
         escolha = null;
+    }
+
+    /* ---------- salvar o backup onde a pessoa escolher ---------- */
+    private String textoASalvar;
+
+    private void gravarTexto(final Uri u) {
+        final String t = textoASalvar;
+        textoASalvar = null;
+        if (u == null || t == null) { chamar("window.textoSalvo&&textoSalvo('" + (u == null ? "cancelado" : "erro") + "')"); return; }
+        new Thread(() -> {
+            String r = "ok";
+            try (OutputStream o = getContentResolver().openOutputStream(u)) {
+                if (o == null) throw new IOException("vazio");
+                o.write(t.getBytes("UTF-8"));
+            } catch (IOException | SecurityException e) { r = "erro"; }
+            chamar("window.textoSalvo&&textoSalvo('" + r + "')");
+        }).start();
     }
 
     private static List<Uri> uris(Intent d) {
@@ -365,6 +383,16 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> copiar(us));
         }
 
+        @JavascriptInterface
+        public void salvarTexto(final String nome, final String texto) {
+            runOnUiThread(() -> {
+                textoASalvar = texto;
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, nome);
+                try { startActivityForResult(i, SALVAR); }
+                catch (ActivityNotFoundException e) { textoASalvar = null; avisar("Nenhum gerenciador de arquivos encontrado"); }
+            });
+        }
+
         /* ----- enviar para um iPad com o Gibimania aberto, na mesma rede ----- */
         @JavascriptInterface
         public void procurarAparelhos() {
@@ -431,6 +459,9 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void recebido() { runOnUiThread(() -> { for (String id : entregues) new File(pasta(), id).delete(); entregues.clear(); }); }
+
+        @JavascriptInterface
+        public void manterAcesa(boolean sim) { runOnUiThread(() -> web.setKeepScreenOn(sim)); } // enquanto prepara um quadrinho
 
         @JavascriptInterface
         @SuppressWarnings("deprecation")

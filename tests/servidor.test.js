@@ -8,7 +8,11 @@ import { lerLink, lerPaginaPublica } from '../server/telegram.js';
 import { limparTitulo } from '../server/titulo.js';
 import { extrairCapa } from '../server/capa.js';
 import { criarApp } from '../server/app.js';
-import { acharBalao } from '../leitor/src/balao.js';
+import { acharBalao, acharTodos, iniciar, listarQuadros as quadrosDe } from '../leitor/src/nativo.js';
+import { ordenarBaloes, ordenarQuadros, comAjuste } from '../leitor/src/ordem.js';
+await iniciar(fs.readFileSync(new URL('../leitor/detector.wasm', import.meta.url)));
+const listarQuadros = (img, de) => ordenarQuadros(quadrosDe(img, false), de);
+const acharQuadro = (img, x, y) => quadrosDe(img, false).filter((q) => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h).sort((a, b) => a.w * a.h - b.w * b.h)[0] || null;
 
 const aqui = path.dirname(new URL(import.meta.url).pathname);
 const arq = (n) => path.join(aqui, 'arquivos', n);
@@ -145,7 +149,6 @@ test('casar arquivo baixado com o quadrinho do catálogo', async () => {
 });
 
 test('quadros: exemplo, vão preto, sem margem, balão por cima do vão e scan amarelado', async () => {
-  const { acharQuadro } = await import('../leitor/src/quadro.js');
   const perto = (b, q, t, msg) => { assert.ok(b, `não achou: ${msg}`); for (const [k, v] of Object.entries({ x: q[0], y: q[1], w: q[2], h: q[3] })) assert.ok(Math.abs(b[k] - v) < t, `${msg}: ${k} ${b[k]} esperado ${v}`); };
   const Q = { 2: [[50, 50, 1100, 560], [50, 650, 530, 560], [620, 650, 530, 560], [50, 1250, 1100, 500]], 3: [[50, 50, 530, 700], [620, 50, 530, 700], [50, 790, 1100, 960]] };
   for (const n of [2, 3]) for (const jpeg of [undefined, () => {}]) { const { img, k } = await pagina(n, jpeg);
@@ -178,8 +181,21 @@ test('subpastas: árvore, descrição, ciclo, ocultar e excluir', async (t) => {
   s.excluirPrateleira(hb.id); assert.equal(s.tudo().prateleiras.find((p) => p.id === sa.id).paiId, null); assert.equal(s.tudo().soltos.length, 1); assert.ok(vz);
 });
 test('cenas em ordem de leitura, também para mangá', async () => {
-  const { listarQuadros } = await import('../leitor/src/quadro.js'); const { img, k } = await pagina(2);
+  const { img, k } = await pagina(2);
   const o = (de) => listarQuadros(img, de).map((q) => [Math.round(q.x / k / 100), Math.round(q.y / k / 100)].join());
   assert.equal(o(false).length, 4);
   const e = o(false), d = o(true); assert.deepEqual([d[0], d[1], d[2], d[3]], [e[0], e[2], e[1], e[3]]);
+});
+
+test('todos os balões da página, na ordem de leitura e com ajuste da pessoa', async () => {
+  const { img, k } = await pagina(2), w = img.width, h = img.height, q = listarQuadros(img, false), achados = acharTodos(img), l = ordenarBaloes(achados, q, false, w);
+  const onde = (v) => v.map((b) => [(b.x + b.w / 2) / k, (b.y + b.h / 2) / k].map((n) => Math.round(n / 200)).join());
+  assert.equal(l.length, 6); assert.deepEqual(new Set(onde(l)).size, 6);
+  const topo = l.map((b) => Math.round(b.y / k)); assert.ok(topo[0] < topo[1] && topo[1] < topo[2] && topo[3] < topo[4] && topo[4] < topo[5], topo.join()); assert.ok(l[2].x < l[3].x);
+  const m = ordenarBaloes(achados, listarQuadros(img, true), true, w); assert.ok(m.indexOf(l[3]) < m.indexOf(l[2]), 'mangá');
+  const c = (b) => [(b.x + b.w / 2) / w, (b.y + b.h / 2) / h]; assert.deepEqual(comAjuste(l, [c(l[4]), c(l[0])], w, h), [l[4], l[0], l[1], l[2], l[3], l[5]]);
+});
+test('páginas sem quadros: separa os balões pelos espaços', () => {
+  const b = (x, y, w = 80, h = 40) => ({ x, y, w, h, texto: { x: 5, y: 5, w: w - 10, h: h - 10 } }), a = [b(480, 840, 110, 60), b(225, 908), b(230, 960), b(340, 970), b(95, 750)];
+  assert.deepEqual(ordenarBaloes(a, [], false, 716), [a[4], a[1], a[2], a[3], a[0]]);
 });
