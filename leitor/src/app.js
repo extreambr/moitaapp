@@ -516,42 +516,49 @@ $('opcoesLivro').onclick = () => {
     conf.balao ? el('div', { className: 'pe' }, bt('Ajustar ordem dos balões', 'contorno', () => { folha.close(); setTimeout(ajustarOrdem, 60); })) : null,
     el('p', { className: 'nota', textContent: 'Toque no topo da tela para ver estes controles. Balão ou quadro que não abre com um toque? Segure o dedo no lugar ou use a pinça para dar zoom.' }), el('div', { className: 'pe' }, bt('Fechar', 'cheio', () => folha.close())));
 };
-/* ordem dos balões ajustada à mão: toca neles na sequência certa; os que não forem tocados continuam depois */
-let ordem = null; // { p, l: balões, escolhidos: balões já tocados }
+/* ordem dos balões ajustada à mão: toca em dois balões e eles trocam de número */
+let ordem = null; // { p, l: balões na ordem, um: o primeiro escolhido, mudou, trocados: os dois da última troca }
 function fecharOrdem() { if (!ordem) return; ordem = null; $('ordem').hidden = true; $('ordemPagina').replaceChildren(); $('leitor').classList.remove('ordenando'); if (leitura.livro) { leitura.zerar(); leitura.pintar(); } }
-const DICA_ORDEM = 'Toque nos balões na ordem de leitura.';
 async function ajustarOrdem() {
   const p = leitura.atual; if (!lendo || !p?.tela) return;
   $('leitor').classList.add('imersivo', 'ordenando'); leitura.mostrarInteira();
-  const o = ordem = { p, l: null, escolhidos: [] };
+  const o = ordem = { p, l: null, um: null, mudou: false, trocados: [] };
   $('ordem').hidden = false; $('ordemSalva').disabled = $('ordemAuto').disabled = true; $('ordemTexto').textContent = 'Procurando os balões da página…';
-  const l = await p.baloes; if (ordem !== o) return;
-  o.l = [...(l || [])]; $('ordemAuto').disabled = !lendo.ordens[p.i];
-  desenharOrdem(); if (!o.l.length) $('ordemTexto').textContent = 'Não achei balões sozinho. Toque em cada um, na ordem de leitura.';
+  await p.baloes; if (ordem !== o) return;
+  o.l = [...(p.lista || [])]; $('ordemAuto').disabled = !lendo.ordens[p.i]; desenharOrdem();
 }
-const naOrdem = (o) => [...o.escolhidos, ...o.l.filter((b) => !o.escolhidos.includes(b))];
 const centroDe = (b, p) => [(b.x + b.texto.x + b.texto.w / 2) / p.aw, (b.y + b.texto.y + b.texto.h / 2) / p.ah];
 function desenharOrdem() {
-  const { p, escolhidos } = ordem, r = p.tela.getBoundingClientRect(), R = $('ordem').getBoundingClientRect(), k = r.width / p.aw;
-  $('ordemPagina').replaceChildren(...naOrdem(ordem).map((b, i) => {
-    const e = el('div', { className: `ordemBalao${escolhidos.includes(b) ? ' foi' : ''}` }, el('b', { textContent: i + 1 }));
+  const { p, l, um, trocados } = ordem, r = p.tela.getBoundingClientRect(), R = $('ordem').getBoundingClientRect(), k = r.width / p.aw;
+  $('ordemPagina').replaceChildren(...l.map((b, i) => {
+    const e = el('div', { className: `ordemBalao${b === um ? ' foi' : trocados.includes(b) ? ' trocou' : ''}` }, el('b', { textContent: i + 1 }));
     Object.assign(e.style, { left: `${r.left - R.left + b.x * k}px`, top: `${r.top - R.top + b.y * k}px`, width: `${b.w * k}px`, height: `${b.h * k}px` }); return e;
   }));
-  $('ordemSalva').disabled = !escolhidos.length;
-  $('ordemTexto').textContent = escolhidos.length ? `${escolhidos.length} de ${ordem.l.length} na ordem. Toque de novo para tirar.` : DICA_ORDEM;
+  $('ordemSalva').disabled = !ordem.mudou;
+  const [a, c] = trocados.map((b) => l.indexOf(b) + 1);
+  $('ordemTexto').textContent = um ? `Balão ${l.indexOf(um) + 1} escolhido. Toque no que troca com ele.` : a && c ? `Troquei o ${Math.min(a, c)} com o ${Math.max(a, c)}.` : l.length ? 'Toque nos dois balões que quer trocar.' : 'Não achei balões. Toque no texto de um para incluir.';
 }
 $('ordemPagina').onclick = (e) => tentar(async () => {
   const o = ordem; if (!o?.l) return;
-  const { p } = o, r = p.tela.getBoundingClientRect(), u = (e.clientX - r.left) / r.width, v = (e.clientY - r.top) / r.height; if (u < 0 || v < 0 || u > 1 || v > 1) return;
+  const { p } = o, r = p.tela.getBoundingClientRect(), u = (e.clientX - r.left) / r.width, v = (e.clientY - r.top) / r.height;
+  // o número fica na quina do balão: tocar nele também vale
+  const R = $('ordem').getBoundingClientRect(), k = r.width / p.aw, X = e.clientX - R.left, Y = e.clientY - R.top;
+  const noNumero = o.l.map((q) => [q, Math.hypot(X - (r.left - R.left + q.x * k + 4), Y - (r.top - R.top + q.y * k + 2))]).filter(([, d]) => d <= 14).sort((a, c) => a[1] - c[1])[0]?.[0];
   const x = u * p.aw, y = v * p.ah, folga = p.aw * 0.012;
-  let b = o.l.filter((q) => x >= q.x - folga && x <= q.x + q.w + folga && y >= q.y - folga && y <= q.y + q.h + folga).sort((a, c) => a.w * a.h - c.w * c.h)[0];
-  if (!b) { b = await leitura.balaoEm(p, u, v); if (ordem !== o) return; if (!b) { $('ordemTexto').textContent = 'Não achei um balão aí. Toque bem no texto dele.'; return; } o.l.push(b); }
-  if (o.escolhidos.includes(b)) o.escolhidos = o.escolhidos.filter((q) => q !== b); else o.escolhidos.push(b);
+  let b = noNumero || o.l.filter((q) => x >= q.x - folga && x <= q.x + q.w + folga && y >= q.y - folga && y <= q.y + q.h + folga).sort((a, c) => a.w * a.h - c.w * c.h)[0];
+  if (!b) {
+    if (u < 0 || v < 0 || u > 1 || v > 1) return;
+    b = await leitura.balaoEm(p, u, v); if (ordem !== o) return;
+    if (!b) { $('ordemTexto').textContent = 'Não achei um balão aí. Toque bem no texto dele.'; return; }
+    o.l = leitura.encaixar(p, o.l, b); o.mudou = true; o.trocados = []; desenharOrdem(); $('ordemTexto').textContent = `Balão incluído como número ${o.l.indexOf(b) + 1}.`; return;
+  }
+  if (!o.um) { o.um = b; o.trocados = []; } else if (o.um === b) o.um = null;
+  else { const i = o.l.indexOf(o.um), j = o.l.indexOf(b); [o.l[i], o.l[j]] = [o.l[j], o.l[i]]; o.trocados = [o.um, b]; o.um = null; o.mudou = true; }
   desenharOrdem();
 });
 $('ordemSai').onclick = fecharOrdem;
 $('ordemSalva').onclick = () => tentar(async () => {
-  const { p } = ordem; lendo.ordens[p.i] = naOrdem(ordem).map((b) => centroDe(b, p)); ordem.l.filter((b) => !p.analise.baloes.includes(b)).forEach((b) => leitura.acrescentar(p, b)); leitura.relistar(p);
+  const { p } = ordem; lendo.ordens[p.i] = ordem.l.map((b) => centroDe(b, p)); ordem.l.filter((b) => !p.analise.baloes.includes(b)).forEach((b) => leitura.acrescentar(p, b)); leitura.relistar(p);
   await B.gravar('livros', lendo); fecharOrdem(); toast('Ordem salva para esta página');
 });
 $('ordemAuto').onclick = () => tentar(async () => {

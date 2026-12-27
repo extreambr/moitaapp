@@ -193,7 +193,7 @@ export class Leitura {
   }
   async entrar() { // leitura contínua: abre o primeiro balão da página nova (ou o último, se está voltando)
     const n = this.entrada, p = this.atual, vez = this.vez; this.entrada = 0; if (!n || !p) return;
-    const vale = () => vez === this.vez && p === this.atual && !this.balao, l = await this.avisando(p.baloes, vale);
+    const vale = () => vez === this.vez && p === this.atual && !this.balao, espera = await this.avisando(p.baloes, vale), l = p.lista || espera;
     if (vale() && p.tela && l.length) this.abrirBalao(p, n > 0 ? l[0] : l.at(-1));
   }
 
@@ -226,6 +226,11 @@ export class Leitura {
     return p.lista = comAjuste(ordenarBaloes(baloes, ordenarQuadros(quadros, de), de, p.aw), this.ordens?.[p.i] || [], p.aw, p.ah);
   }
   acrescentar(p, b) { p.analise.baloes.push(b); if (this.id) guardar(`${this.id}:${p.i}`, p.analise); this.relistar(p); }
+  /** Põe um balão novo na lista, logo depois de quem vem antes dele na ordem automática. */
+  encaixar(p, l, b) {
+    const { quadros } = p.analise, de = this.dir < 0, auto = ordenarBaloes([...l, b], ordenarQuadros(quadros, de), de, p.aw), antes = auto[auto.indexOf(b) - 1], k = antes ? l.indexOf(antes) + 1 : 0;
+    return [...l.slice(0, k), b, ...l.slice(k)];
+  }
   /** Página inteira na tela, para ajustar a ordem. */
   mostrarInteira() { this.fecharBalao(); this.soltarQuadro(); this.z = { s: 1, x: 0, y: 0 }; this.dx = 0; this.pintar(); }
   balaoEm(p, u, v) { return balaoEm(p.chave, () => pixels(p.tela), u * p.aw, v * p.ah); }

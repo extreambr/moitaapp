@@ -118,3 +118,4 @@ dialog label:not(.troca){display:block;font-weight:600;margin:14px 0 0}dialog la
 .ordemPe .cheio{background:var(--sol);color:#111}.ordemPe p{min-height:1.3em}.ordenando #palco{bottom:calc(112px + var(--baixo))}
 .estrela{position:absolute;left:4px;top:4px;width:28px;height:28px;border-radius:50%;background:#111216;display:grid;place-items:center}.estrela svg{width:18px;height:18px;fill:var(--sol);stroke:var(--sol)}
 .selo.lido{background:var(--sol);color:#111}
+.ordemBalao.trocou{border:3px solid var(--ciano)}.ordemBalao.trocou b{background:var(--ciano);color:#00141d}
