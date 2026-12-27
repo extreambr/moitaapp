@@ -3,6 +3,7 @@ import { abrirLivro, preparar, miniatura, primeiraPagina } from './arquivo.js';
 import { Leitura } from './leitura.js';
 import { casar, casarTodos } from './casar.js';
 import { analisarPagina } from './analise.js';
+import { criarArrumacao } from './arrumar.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...f) => { const e = Object.assign(document.createElement(tag), props); e.append(...f.filter((x) => x != null)); return e; };
@@ -75,14 +76,19 @@ window.pastaLida = (l) => {
 
 /* ---------- estante ---------- */
 // Árvore de pastas: { nome, chave, descricao, itens, filhas }. Nas duas bibliotecas, pastas de mesmo nome viram uma só.
+const SEM_PASTA = 'Sem pasta';
+const filhasDe = (paiId) => prateleiras.filter((p) => (p.paiId && prateleiras.some((x) => x.id === p.paiId) ? p.paiId : null) === paiId);
+const caminhoDe = (id) => { const l = []; for (let p = prateleiras.find((x) => x.id === id); p; p = prateleiras.find((x) => x.id === p.paiId)) l.unshift(p.nome); return l; };
 function montarArvore() {
   const raiz = { itens: [], filhas: [] }, usados = new Set();
-  const no = (pai, nome) => { const k = chave(nome); let n = pai.filhas.find((f) => f.chave === k); if (!n) pai.filhas.push(n = { nome, chave: k, descricao: '', itens: [], filhas: [] }); return n; };
+  const no = (pai, nome) => { const k = chave(nome); let n = pai.filhas.find((f) => f.chave === k); if (!n) pai.filhas.push(n = { nome, nomes: [...(pai.nomes || []), nome], chave: k, descricao: '', itens: [], filhas: [] }); return n; };
   const porTitulo = (l) => l.sort((a, b) => porNome.compare(a.titulo, b.titulo));
-  if (conf.interna) for (const p of prateleiras) {
-    const l = porTitulo(livros.filter((x) => x.prateleiraId === p.id));
-    l.forEach((x) => usados.add(x.id)); if (l.length) no(raiz, p.nome).itens.push(...l);
-  }
+  if (conf.interna) (function ver(paiId, pai) {
+    for (const p of filhasDe(paiId)) {
+      const l = porTitulo(livros.filter((x) => x.prateleiraId === p.id)), n = no(pai, p.nome); n.minha = p.id;
+      l.forEach((x) => usados.add(x.id)); n.itens.push(...l); ver(p.id, n);
+    }
+  })(null, raiz);
   const doSite = [];
   if (conf.externa) for (const p of catalogo.prateleiras) {
     const it = [];
@@ -90,23 +96,26 @@ function montarArvore() {
     doSite.push([p, it]);
   }
   const soltos = conf.interna ? porTitulo(livros.filter((l) => !usados.has(l.id))) : [];
-  if (soltos.length) no(raiz, 'Sem prateleira').itens.push(...soltos);
+  if (soltos.length) { const n = no(raiz, SEM_PASTA); n.soltos = true; n.itens.push(...soltos); }
   for (const [p, it] of doSite) { let n = raiz; for (const nome of p.caminho || [p.nome]) n = no(n, nome); n.itens.push(...it); n.descricao ||= p.descricao || ''; }
-  const podar = (n) => { n.filhas = n.filhas.filter(podar); return n.itens.length || n.filhas.length; };
+  const podar = (n) => { n.filhas = n.filhas.filter(podar); return n.itens.length || n.filhas.length || n.minha; }; // pasta criada aqui aparece mesmo vazia
   podar(raiz); return raiz;
 }
 const todosDe = (n) => [...(n.itens || []), ...n.filhas.flatMap(todosDe)];
 let caminho = []; // pasta aberta: lista de chaves, da de fora para a de dentro
 const abrirPasta = (c) => { for (let i = caminho.length; i < c.length; i++) marcarVolta(); caminho = c; // um "voltar" por nível
   desenhar(); scrollTo(0, 0); };
+const comDestino = (e, n) => { e.dataset.destino = JSON.stringify(n.soltos ? { pasta: null } : n.minha ? { pasta: n.minha } : { caminho: n.nomes }); return e; };
 function cartaoPasta(n, c) {
-  const l = todosDe(n), o = l.find((x) => urlCapa(x)) || l[0];
-  return el('div', { className: 'gibi pasta' }, el('button', { ariaLabel: `Abrir a pasta ${n.nome}`, onclick: () => abrirPasta(c) }, capaDe(o), el('b', { textContent: n.nome })),
-    el('span', { className: 'tabua', style: 'display:block;margin:0 -7px' }), el('div', { className: 'rotulo' }, el('span', { textContent: `Pasta com ${l.length} ${l.length === 1 ? 'quadrinho' : 'quadrinhos'}` })));
+  const l = todosDe(n), o = l.find((x) => urlCapa(x)) || l[0] || { titulo: '' };
+  const d = el('div', { className: 'gibi pasta' }, el('button', { ariaLabel: `Abrir a pasta ${n.nome}`, onclick: () => abrirPasta(c) }, capaDe(o), el('b', { textContent: n.nome })),
+    el('span', { className: 'tabua', style: 'display:block;margin:0 -7px' }), el('div', { className: 'rotulo' }, el('span', { textContent: l.length ? `Pasta com ${l.length} ${l.length === 1 ? 'quadrinho' : 'quadrinhos'}` : 'Pasta vazia' })));
+  return comDestino(d, n);
 }
 const textoDescricao = (t) => (t ? el('p', { className: 'descricao', textContent: t }) : null);
 
 function desenhar() {
+  if (arrumar.ocupada) { setTimeout(desenhar, 400); return; } // não troca as capas embaixo do dedo
   $('fInterna').setAttribute('aria-pressed', conf.interna); $('fExterna').setAttribute('aria-pressed', conf.externa);
   $('organizar').hidden = !conf.interna;
   const av = $('avisoRede'); av.hidden = !conf.externa || !erroRede;
@@ -124,7 +133,7 @@ function desenhar() {
   if (!filhos.length) filhos.push(el('div', { className: 'vazio' },
     el('h2', { textContent: busca ? 'Nada com esse nome' : conf.interna ? 'Sua estante está vazia' : 'Nada por aqui ainda' }),
     el('p', { textContent: busca ? 'Confira a escrita ou ligue a outra biblioteca nos filtros acima.' : conf.interna ? 'Toque em "Abrir arquivo" e escolha um PDF, CBR ou CBZ do aparelho.' : 'Quando o administrador publicar quadrinhos no site, eles aparecem aqui.' })));
-  $('estante').replaceChildren(...filhos);
+  $('estante').replaceChildren(...filhos); if (arrumar.ativa) arrumar.pintar();
 }
 function desenharInicio(raiz, filhos) {
   const [ultimo, ...outros] = livros.filter((l) => l.lidoEm && !l.lido && l.pagina < l.total - 1).sort((a, b) => b.lidoEm - a.lidoEm);
@@ -134,18 +143,19 @@ function desenharInicio(raiz, filhos) {
   fila('Continuar lendo', outros.slice(0, 12));
   fila('Favoritos', livros.filter((l) => l.favorito).sort((a, b) => porNome.compare(a.titulo, b.titulo)));
   for (const p of raiz.filhas) {
-    const total = todosDe(p).length, abre = p.filhas.length || p.descricao || total > 6;
-    filhos.push(el('section', {}, el('div', { className: 'cab' }, el('h2', { textContent: p.nome }, el('small', { textContent: total })), abre ? el('button', { textContent: 'Ver tudo', ariaLabel: `Ver tudo de ${p.nome}`, onclick: () => abrirPasta([p.chave]) }) : null),
-      el('div', { className: 'fila' }, ...p.filhas.map((f) => cartaoPasta(f, [p.chave, f.chave])), ...p.itens.map(gibi))));
+    const total = todosDe(p).length, abre = p.minha || p.filhas.length || p.descricao || total > 6;
+    filhos.push(comDestino(el('section', {}, el('div', { className: 'cab' }, el('h2', { textContent: p.nome }, el('small', { textContent: total })), abre ? el('button', { textContent: 'Ver tudo', ariaLabel: `Ver tudo de ${p.nome}`, onclick: () => abrirPasta([p.chave]) }) : null),
+      total || p.filhas.length ? el('div', { className: 'fila' }, ...p.filhas.map((f) => cartaoPasta(f, [p.chave, f.chave])), ...p.itens.map(gibi)) : el('p', { className: 'pastaVazia', textContent: 'Pasta vazia. Segure uma capa e arraste para cá.' })), p));
   }
 }
 function desenharPasta(trilha, filhos) {
   const n = trilha.at(-1), subir = trilha.at(-2);
   filhos.push(el('div', { className: 'cabPasta' },
     el('button', { onclick: () => history.back(), innerHTML: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>' }, subir ? subir.nome : 'Estante'),
-    el('h2', { textContent: n.nome }), textoDescricao(n.descricao)));
+    el('h2', { textContent: n.nome }), textoDescricao(n.descricao), n.minha ? el('button', { className: 'editarPasta', textContent: 'Editar pasta', onclick: () => fichaPasta(prateleiras.find((p) => p.id === n.minha)) }) : null));
   if (n.filhas.length) filhos.push(el('div', { className: 'grade' }, ...n.filhas.map((f) => cartaoPasta(f, [...caminho, f.chave]))));
   if (n.itens.length) filhos.push(el('div', { className: 'grade' }, ...n.itens.map(gibi)));
+  if (!n.itens.length && !n.filhas.length) filhos.push(el('p', { className: 'pastaVazia', textContent: 'Pasta vazia. Na estante, segure uma capa e arraste para esta pasta.' }));
 }
 function desenharBusca(raiz, q, filhos) { // acha pelo título e também pelo nome da pasta
   const ver = (n, nomes, dentro) => {
@@ -161,16 +171,19 @@ function gibi(o) {
   const c = capaDe(o);
   if (o.link) c.append(el('span', { className: 'selo', textContent: jaBaixados.has(o.id) ? 'Já baixado' : 'Telegram' })); else if (o.lido) c.append(el('span', { className: 'selo lido', textContent: 'Lido' })); else if (o.lidoEm) c.append(trilho(o));
   if (o.favorito) c.append(el('span', { className: 'estrela', innerHTML: ESTRELA }));
-  return el('div', { className: 'gibi' },
-    el('button', { ariaLabel: `${o.link ? 'Ver' : 'Ler'} ${o.titulo}`, onclick: () => (o.link ? fichaExterna(o) : ler(o)) }, c),
+  if (!o.link) c.append(el('span', { className: 'marca' }));
+  const d = el('div', { className: 'gibi' },
+    el('button', { ariaLabel: `${o.link ? 'Ver' : 'Ler'} ${o.titulo}`, onclick: () => (arrumar.ativa ? !o.link && arrumar.alternar(o.id) : o.link ? fichaExterna(o) : ler(o)) }, c),
     el('span', { className: 'tabua', style: 'display:block;margin:0 -7px' }),
     el('div', { className: 'rotulo' }, el('span', { textContent: o.titulo }),
       o.link ? null : el('button', { ariaLabel: `Opções de ${o.titulo}`, onclick: () => fichaInterna(o), innerHTML: '<svg viewBox="0 0 24 24"><path d="M12 5.5v.01M12 12v.01M12 18.5v.01"/></svg>' })));
+  if (!o.link) d.dataset.id = o.id; return d;
 }
 
 /* ---------- folhas (painéis de baixo) ---------- */
 const folha = $('folha');
-function abrirFolha(...f) { excluindo = null; $('conteudo').replaceChildren(...f.filter(Boolean)); if (!folha.open) { folha.showModal(); marcarVolta(); } folha.scrollTop = 0; }
+function abrirFolha(...f) { excluindo = null; $('conteudo').replaceChildren(...f.filter(Boolean)); if (!folha.open) { folha.showModal(); $('conteudo').focus(); marcarVolta(); } // foco no painel, não no primeiro campo: senão o teclado abre sozinho
+  folha.scrollTop = 0; }
 let tocouFora = false; // o toque que abriu o painel não pode fechá-lo: só vale se começou fora dele
 folha.addEventListener('pointerdown', (e) => { tocouFora = e.target === folha; });
 folha.addEventListener('click', (e) => { if (e.target === folha && tocouFora) folha.close(); tocouFora = false; });
@@ -239,14 +252,14 @@ function fichaInterna(l) {
   const marca = (t, ler1, por) => caixinha(t, ler1(), async (v) => { por(v); await B.gravar('livros', l); desenhar(); });
   const nome = el('input', { type: 'text', value: l.titulo, maxLength: 200 });
   const desc = el('textarea', { value: l.descricao || '', rows: 4, maxLength: 4000 });
-  const sel = el('select', {}, el('option', { value: '', textContent: 'Sem prateleira' }), ...prateleiras.map((p) => el('option', { value: p.id, textContent: p.nome })), el('option', { value: '+', textContent: 'Nova prateleira…' }));
+  const sel = el('select', {}, el('option', { value: '', textContent: SEM_PASTA }), ...opcoesDePasta(), el('option', { value: '+', textContent: 'Nova pasta…' }));
   sel.value = l.prateleiraId || '';
-  const nova = el('input', { type: 'text', placeholder: 'Nome da nova prateleira', ariaLabel: 'Nome da nova prateleira', hidden: true, maxLength: 80 });
+  const nova = el('input', { type: 'text', placeholder: 'Nome da nova pasta', ariaLabel: 'Nome da nova pasta', hidden: true, maxLength: 80 });
   sel.onchange = () => { nova.hidden = sel.value !== '+'; if (!nova.hidden) nova.focus(); };
-  abrirFolha(el('h2', { textContent: 'Editar quadrinho' }), el('label', {}, 'Título', nome), el('label', {}, 'Descrição', desc), el('label', {}, 'Prateleira', sel, nova),
+  abrirFolha(el('h2', { textContent: 'Editar quadrinho' }), el('label', {}, 'Título', nome), el('label', {}, 'Descrição', desc), el('label', {}, 'Pasta', sel, nova),
     el('p', { className: 'nota', textContent: `${l.total} páginas, ${tam(l.tamanho)}` }),
     marca('Favorito', () => l.favorito, (v) => { l.favorito = v; }), marca('Já li', () => l.lido, (v) => { l.lido = v; }), blocoPreparo(l),
-    window.AppAndroid?.procurarAparelhos ? el('div', { className: 'pe' }, bt('Enviar para o iPad', 'contorno', () => telaEnviar(l))) : null,
+    window.AppAndroid?.procurarAparelhos ? el('div', { className: 'pe' }, bt('Procurar outro dispositivo', 'contorno', () => telaEnviar(l))) : null,
     el('div', { className: 'pe' }, bt('Excluir', 'contorno perigo', () => telaExcluir(l)), bt('Salvar', 'cheio', async () => {
       let p = sel.value;
       if (p === '+') { p = nova.value.trim() ? (await criarPrateleira(nova.value.trim())).id : l.prateleiraId; }
@@ -254,18 +267,19 @@ function fichaInterna(l) {
       await B.gravar('livros', l); folha.close(); desenhar();
     })));
 }
-/* ---------- enviar para um iPad por perto ---------- */
+/* ---------- enviar para outro Gibimania por perto (Android ou iPad) ---------- */
 let envio = null; // { livro, estado: elemento do texto, ocupado }
 function telaEnviar(l) {
-  const estado = el('p', { className: 'aviso', textContent: 'Procurando o iPad…' }), lista = el('div', {});
+  const estado = el('p', { className: 'aviso', textContent: 'Procurando dispositivos…' }), lista = el('div', {});
   envio = { l, estado, lista, ocupado: false };
-  abrirFolha(el('h2', { textContent: 'Enviar para o iPad' }), el('p', { className: 'nota', textContent: 'No iPad, deixe o Gibimania aberto. Os dois precisam estar no mesmo Wi-Fi.' }), estado, lista,
+  abrirFolha(el('h2', { textContent: 'Enviar para outro dispositivo' }), el('p', { textContent: `"${l.titulo}"` }), estado, lista,
+    el('p', { className: 'nota', textContent: 'No outro aparelho, deixe o Gibimania aberto e no mesmo Wi-Fi. Se for Android, ligue lá, em Ajustes, "Receber quadrinhos de outros dispositivos". No iPad, basta estar aberto.' }),
     el('div', { className: 'pe' }, bt('Procurar de novo', 'contorno', () => telaEnviar(l)), bt('Fechar', 'cheio', () => folha.close())));
   window.AppAndroid.procurarAparelhos();
 }
 window.aparelhosAchados = (achados) => {
   if (!envio || envio.ocupado || !envio.lista.isConnected) return;
-  envio.estado.textContent = achados.length ? 'Toque no aparelho para enviar.' : 'Nenhum iPad encontrado.';
+  envio.estado.textContent = achados.length ? 'Toque no dispositivo para enviar.' : 'Nenhum dispositivo encontrado.';
   envio.lista.replaceChildren(...achados.map((a) => el('div', { className: 'pe' }, bt(a.nome, 'cheio', () => enviarPara(a)))));
 };
 const emBase64 = (b) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(r.error); r.readAsDataURL(b); });
@@ -283,6 +297,26 @@ async function enviarPara(a) {
 }
 window.envioAviso = (t) => { if (envio?.estado.isConnected) envio.estado.textContent = t; else toast(t, true); };
 window.envioFim = (ok, t) => { if (envio) { envio.ocupado = false; if (envio.estado.isConnected) envio.estado.textContent = t; } toast(t); };
+
+/* ---------- receber de outro Gibimania ---------- */
+const chegadas = []; let guardando = false;
+window.recebendo = (nome, pc) => { if (lendo) return; if (pc < 0) toast(`${nome}: o envio parou no meio`); else toast(`Recebendo ${nome}… ${pc}%`, pc < 100); };
+window.chegouQuadrinho = (nome, id) => { chegadas.push([nome, id]); if (lendo) toast('Chegou um quadrinho. Ele entra na estante quando você fechar a leitura.'); guardarChegadas(); };
+async function guardarChegadas() {
+  if (guardando || lendo || importando) return; guardando = true; const novos = [];
+  while (chegadas.length && !lendo) {
+    const [nome, id] = chegadas.shift();
+    try { const r = await fetch(`/recebido/${id}`); if (!r.ok) throw new Error('Não consegui abrir o arquivo recebido'); novos.push(await importarUm(new File([await r.blob()], nome))); }
+    catch (e) { console.error(e); toast(`${nome}: ${e.message}`); } finally { window.AppAndroid?.soltarRecebido(id); }
+  }
+  guardando = false; if (!novos.length) return;
+  if (!lendo) desenhar(); toast(novos.length === 1 ? `${novos[0].titulo} chegou na sua estante` : `${novos.length} quadrinhos chegaram na sua estante`);
+}
+function campoReceber() {
+  if (!window.AppAndroid?.ligarRecebe) return [];
+  return [caixinha('Receber quadrinhos de outros dispositivos', window.AppAndroid.recebeLigado(), (v) => window.AppAndroid.ligarRecebe(v)),
+    el('p', { className: 'nota', textContent: `Com o Gibimania aberto, outros no mesmo Wi-Fi veem este aparelho como "${window.AppAndroid.meuNome()}". Na primeira vez, você precisa aceitar.` })];
+}
 
 /* ---------- excluir da estante e, se a pessoa quiser, também o arquivo baixado ---------- */
 let excluindo = null; // quadrinho na tela de exclusão
@@ -310,25 +344,74 @@ window.excluidos = (ok, total) => { toast(ok === total ? 'Excluído da estante e
 function confirmar(titulo, texto, ok, f) {
   abrirFolha(el('h2', { textContent: titulo }), el('p', { textContent: texto }), el('div', { className: 'pe' }, bt('Cancelar', 'contorno', () => folha.close()), bt(ok, 'cheio', async () => { await f(); folha.close(); })));
 }
-async function criarPrateleira(nome) {
-  const ja = prateleiras.find((p) => chave(p.nome) === chave(nome)); if (ja) return ja;
-  const p = { id: uid(), nome, ordem: prateleiras.length }; await B.gravar('prateleiras', p); prateleiras.push(p); return p;
+async function criarPrateleira(nome, paiId = null) {
+  const ja = filhasDe(paiId).find((p) => chave(p.nome) === chave(nome)); if (ja) return ja;
+  const p = { id: uid(), nome, paiId, ordem: 1 + Math.max(-1, ...prateleiras.map((x) => x.ordem)) }; await B.gravar('prateleiras', p); prateleiras.push(p); return p;
 }
+async function garantirCaminho(nomes) { let p = null; for (const n of nomes) p = await criarPrateleira(n, p?.id ?? null); return p; }
+const emArvore = (paiId = null, nivel = 0) => filhasDe(paiId).flatMap((p) => [[p, nivel], ...emArvore(p.id, nivel + 1)]);
+const opcoesDePasta = (fora = []) => emArvore().filter(([p]) => !fora.includes(p.id)).map(([p]) => el('option', { value: p.id, textContent: caminhoDe(p.id).join(' / ') }));
+const totalDe = (id) => livros.filter((l) => l.prateleiraId === id).length + filhasDe(id).reduce((s, p) => s + totalDe(p.id), 0);
+
 function organizar() {
-  const nome = el('input', { type: 'text', placeholder: 'Nova prateleira', ariaLabel: 'Nome da nova prateleira', maxLength: 80 });
-  const mover = async (i, d) => { [prateleiras[i], prateleiras[i + d]] = [prateleiras[i + d], prateleiras[i]]; for (const [k, p] of prateleiras.entries()) { p.ordem = k; await B.gravar('prateleiras', p); } organizar(); desenhar(); };
-  abrirFolha(el('h2', { textContent: 'Minhas prateleiras' }), el('p', { className: 'nota', textContent: 'Aqui você organiza só o que está no aparelho. A biblioteca externa é organizada no site.' }),
-    el('ul', { className: 'ordem' }, ...prateleiras.map((p, i) => {
-      const s = el('span', { textContent: p.nome });
-      return el('li', {}, s,
-        Object.assign(bt('↑', '', () => mover(i, -1)), { disabled: i === 0, ariaLabel: `Subir ${p.nome}` }), Object.assign(bt('↓', '', () => mover(i, 1)), { disabled: i === prateleiras.length - 1, ariaLabel: `Descer ${p.nome}` }),
-        bt('Renomear', '', () => { const c = el('input', { type: 'text', value: p.nome, maxLength: 80, ariaLabel: 'Novo nome' });
-          abrirFolha(el('h2', { textContent: 'Renomear prateleira' }), c, el('div', { className: 'pe' }, bt('Cancelar', 'contorno', organizar), bt('Salvar', 'cheio', async () => { if (c.value.trim()) { p.nome = c.value.trim(); await B.gravar('prateleiras', p); } organizar(); desenhar(); }))); c.focus(); }),
-        bt('Excluir', 'perigo', () => confirmar(`Excluir "${p.nome}"?`, 'Os quadrinhos dela continuam no aparelho, sem prateleira.', 'Excluir', async () => {
-          for (const l of livros) if (l.prateleiraId === p.id) { l.prateleiraId = null; await B.gravar('livros', l); }
-          await B.apagar('prateleiras', p.id); prateleiras = prateleiras.filter((x) => x !== p); desenhar(); })));
-    })),
-    el('div', { className: 'dupla' }, nome, bt('Criar', 'cheio', async () => { if (nome.value.trim()) { await criarPrateleira(nome.value.trim()); organizar(); desenhar(); } })));
+  const nome = el('input', { type: 'text', placeholder: 'Nova pasta', ariaLabel: 'Nome da nova pasta', maxLength: 80 });
+  abrirFolha(el('h2', { textContent: 'Minhas pastas' }), el('p', { className: 'nota', textContent: 'Aqui você organiza só o que está no aparelho. A biblioteca externa é organizada no site.' }),
+    el('ul', { className: 'ordem' }, ...emArvore().map(([p, nivel]) => el('li', { style: `padding-left:${nivel * 20}px` }, el('span', { textContent: p.nome }, el('small', { textContent: ` ${totalDe(p.id)}` })), Object.assign(bt('Editar', '', () => fichaPasta(p, organizar)), { ariaLabel: `Editar ${p.nome}` })))),
+    el('div', { className: 'dupla' }, nome, bt('Criar', 'cheio', async () => { if (nome.value.trim()) { await criarPrateleira(nome.value.trim()); organizar(); desenhar(); } })),
+    el('p', { className: 'nota', textContent: 'Para guardar quadrinhos em uma pasta, segure uma capa na estante e arraste.' }));
+}
+function fichaPasta(p, voltar) {
+  const pronto = () => { desenhar(); if (voltar) voltar(); else folha.close(); }, dentro = [p.id, ...emArvore(p.id).map(([x]) => x.id)];
+  const nome = el('input', { type: 'text', value: p.nome, maxLength: 80 }), sub = el('input', { type: 'text', placeholder: 'Nova subpasta', ariaLabel: 'Nome da nova subpasta', maxLength: 80 });
+  const pai = el('select', {}, el('option', { value: '', textContent: 'Nenhuma (fica na estante)' }), ...opcoesDePasta(dentro)); pai.value = prateleiras.some((x) => x.id === p.paiId) ? p.paiId : '';
+  const mover = async (d) => { const l = filhasDe(prateleiras.some((x) => x.id === p.paiId) ? p.paiId : null), i = l.indexOf(p), o = l[i + d]; if (!o) return; const a = prateleiras.indexOf(p), b = prateleiras.indexOf(o); [prateleiras[a], prateleiras[b]] = [o, p]; for (const [k, x] of prateleiras.entries()) if (x.ordem !== k) { x.ordem = k; await B.gravar('prateleiras', x); } desenhar(); toast(d < 0 ? 'Pasta subiu' : 'Pasta desceu'); };
+  abrirFolha(el('h2', { textContent: 'Editar pasta' }), el('label', {}, 'Nome', nome), el('label', {}, 'Dentro de', pai),
+    el('div', { className: 'pe' }, bt('Subir', 'contorno', () => mover(-1)), bt('Descer', 'contorno', () => mover(1))),
+    el('div', { className: 'dupla' }, sub, bt('Criar', 'contorno', async () => { if (sub.value.trim()) { await criarPrateleira(sub.value.trim(), p.id); desenhar(); toast('Subpasta criada'); sub.value = ''; } })),
+    el('div', { className: 'pe' }, bt('Excluir', 'contorno perigo', () => confirmar(`Excluir "${p.nome}"?`, `Os quadrinhos e as subpastas dela continuam no aparelho${p.paiId ? ', na pasta de fora' : ', na estante'}.`, 'Excluir', async () => {
+      const fora = prateleiras.some((x) => x.id === p.paiId) ? p.paiId : null;
+      for (const l of livros) if (l.prateleiraId === p.id) { l.prateleiraId = fora; await B.gravar('livros', l); }
+      for (const f of filhasDe(p.id)) { f.paiId = fora; await B.gravar('prateleiras', f); }
+      await B.apagar('prateleiras', p.id); prateleiras = prateleiras.filter((x) => x !== p); desenhar(); })),
+    bt('Salvar', 'cheio', async () => {
+      const n = nome.value.trim() || p.nome, dono = pai.value || null;
+      if (filhasDe(dono).some((x) => x !== p && chave(x.nome) === chave(n))) throw new Error(`Já existe uma pasta "${n}" nesse lugar`);
+      p.nome = n; p.paiId = dono; await B.gravar('prateleiras', p); pronto();
+    })));
+}
+
+/* ---------- selecionar e mover ---------- */
+const arrumar = criarArrumacao({ estante: $('estante'), el, aoTocar: () => window.AppAndroid?.vibrar?.(),
+  pastas: (id) => filhasDe(id).map((p) => ({ id: p.id, nome: p.nome, total: totalDe(p.id), filhas: filhasDe(p.id).length })),
+  soltar: (ids, d) => tentar(() => moverPara(ids, d)),
+  aoMudar: ({ ativa, quantos, todos }) => {
+    if ($('barraSel').hidden === ativa) { $('barraSel').hidden = $('peSel').hidden = !ativa; $('adicionar').hidden = ativa; if (ativa) marcarVolta(); else if (!fechandoSel) ignorar(); }
+    $('selQuantos').textContent = quantos === 1 ? '1 selecionado' : `${quantos} selecionados`; $('selTodos').textContent = todos ? 'Limpar' : 'Selecionar tudo'; $('selMover').disabled = !quantos;
+  } });
+let fechandoSel = false; // saiu pelo botão Voltar: o histórico já andou
+function sairSelecao(peloVoltar) { fechandoSel = Boolean(peloVoltar); arrumar.sair(); fechandoSel = false; }
+$('selSair').onclick = () => sairSelecao(); $('selTodos').onclick = () => arrumar.todos(); $('selMover').onclick = () => escolherDestino(arrumar.ids);
+function escolherDestino(ids) {
+  const nome = el('input', { type: 'text', placeholder: 'Nova pasta', ariaLabel: 'Nome da nova pasta', maxLength: 80 });
+  const ir = (d) => { folha.close(); setTimeout(() => tentar(() => moverPara(ids, d)), 60); };
+  abrirFolha(el('h2', { textContent: ids.length === 1 ? 'Mover para' : `Mover ${ids.length} quadrinhos para` }),
+    el('ul', { className: 'ordem destinos' }, ...emArvore().map(([p, nivel]) => el('li', { style: `padding-left:${nivel * 20}px` }, bt(p.nome, '', () => ir({ pasta: p.id })), Object.assign(bt('+ subpasta', '', () => pedirNome(p.id, ids)), { ariaLabel: `Nova subpasta em ${p.nome}` }))), el('li', {}, bt(SEM_PASTA, '', () => ir({ pasta: null })))),
+    el('div', { className: 'dupla' }, nome, bt('Criar e mover', 'cheio', async () => { if (!nome.value.trim()) { nome.focus(); return; } ir({ pasta: (await criarPrateleira(nome.value.trim())).id }); })));
+}
+function pedirNome(paiId, ids) {
+  const nome = el('input', { type: 'text', maxLength: 80, ariaLabel: 'Nome da pasta' });
+  abrirFolha(el('h2', { textContent: paiId ? `Nova pasta em ${caminhoDe(paiId).join(' / ')}` : 'Nova pasta' }), el('label', {}, 'Nome', nome),
+    el('div', { className: 'pe' }, bt('Cancelar', 'contorno', () => folha.close()), bt('Criar e mover', 'cheio', async () => { if (!nome.value.trim()) { nome.focus(); return; } const p = await criarPrateleira(nome.value.trim(), paiId); folha.close(); setTimeout(() => tentar(() => moverPara(ids, { pasta: p.id })), 60); })));
+  nome.focus();
+}
+async function moverPara(ids, d) {
+  if ('nova' in d) { pedirNome(d.nova, ids); return; }
+  const id = d.caminho ? (await garantirCaminho(d.caminho)).id : d.pasta, antes = [];
+  for (const l of livros) if (ids.includes(l.id) && (l.prateleiraId || null) !== id) { antes.push([l, l.prateleiraId || null]); l.prateleiraId = id; await B.gravar('livros', l); }
+  sairSelecao(); desenhar(); const onde = id ? caminhoDe(id).join(' / ') : SEM_PASTA;
+  if (!antes.length) { toast(`Já estava em ${onde}`); return; }
+  toast(`${antes.length === 1 ? antes[0][0].titulo : `${antes.length} quadrinhos`} em ${onde}`);
+  $('toast').append(el('button', { textContent: 'Desfazer', onclick: () => tentar(async () => { for (const [l, p] of antes) { l.prateleiraId = prateleiras.some((x) => x.id === p) ? p : null; await B.gravar('livros', l); } desenhar(); toast('Desfeito'); }) }));
 }
 const chaveLiga = (t, k, f) => { const i = el('input', { type: 'checkbox', checked: conf[k] }); i.onchange = () => tentar(async () => { conf[k] = i.checked; await salvarConf(); f?.(); }); return el('label', { className: 'troca' }, i, t); };
 let aoMudarPasta = null, aposPasta = null;
@@ -355,8 +438,8 @@ const arqBackup = el('input', { type: 'file' });
 arqBackup.onchange = () => { const f = arqBackup.files[0]; arqBackup.value = ''; if (f) tentar(async () => restaurar(await f.text())); };
 const CAMPOS = ['titulo', 'descricao', 'pagina', 'lidoEm', 'lido', 'favorito', 'ordens'];
 function dadosBackup() {
-  return { app: 'gibimania', versao: 1, feitoEm: new Date().toISOString(), ajustes: conf, prateleiras: prateleiras.map((p) => p.nome),
-    livros: [...livros.map((l) => ({ arquivo: l.arquivo, tamanho: l.tamanho, total: l.total, prateleira: prateleiras.find((p) => p.id === l.prateleiraId)?.nome || null, ...Object.fromEntries(CAMPOS.map((k) => [k, l[k] ?? null])) })), ...porVir] };
+  return { app: 'gibimania', versao: 1, feitoEm: new Date().toISOString(), ajustes: conf, prateleiras: emArvore().map(([p]) => caminhoDe(p.id)),
+    livros: [...livros.map((l) => ({ arquivo: l.arquivo, tamanho: l.tamanho, total: l.total, prateleira: l.prateleiraId ? caminhoDe(l.prateleiraId) : null, ...Object.fromEntries(CAMPOS.map((k) => [k, l[k] ?? null])) })), ...porVir] };
 }
 function salvarBackup() {
   const nome = `Gibimania backup ${new Date().toLocaleDateString('sv')}.json`, t = JSON.stringify(dadosBackup());
@@ -367,18 +450,19 @@ function salvarBackup() {
 window.textoSalvo = (r) => toast(r === 'ok' ? 'Backup salvo' : r === 'erro' ? 'Não consegui salvar o backup' : '');
 let porVir = []; // do backup, à espera de o quadrinho ser aberto neste aparelho
 const mesmoArquivo = (a, l) => a.arquivo === l.arquivo && a.tamanho === l.tamanho;
+const nomesDoBackup = (c) => (Array.isArray(c) ? c : [c]).filter((n) => typeof n === 'string' && n.trim()).map((n) => n.trim().slice(0, 80)); // versões antigas guardavam só um nome
 async function aplicarBackup(b, l) {
   const novo = (b.lidoEm || 0) >= (l.lidoEm || 0); // vale a leitura mais recente
   if (novo) { l.pagina = Math.min(Math.max(0, b.pagina | 0), l.total - 1); l.lidoEm = b.lidoEm || l.lidoEm || null; }
   l.lido = Boolean(l.lido || b.lido); l.favorito = Boolean(l.favorito || b.favorito); l.ordens = { ...(b.ordens || {}), ...(l.ordens || {}) };
   if (typeof b.titulo === 'string' && b.titulo) l.titulo = b.titulo; if (typeof b.descricao === 'string' && b.descricao) l.descricao = b.descricao;
-  if (typeof b.prateleira === 'string' && b.prateleira) l.prateleiraId = (await criarPrateleira(b.prateleira)).id;
+  const c = nomesDoBackup(b.prateleira); if (c.length) l.prateleiraId = (await garantirCaminho(c)).id;
   await B.gravar('livros', l);
 }
 async function restaurar(texto) {
   let d; try { d = JSON.parse(texto); } catch { d = null; }
   if (d?.app !== 'gibimania' || !Array.isArray(d.livros)) throw new Error('Esse arquivo não é um backup do Gibimania');
-  for (const n of Array.isArray(d.prateleiras) ? d.prateleiras : []) if (typeof n === 'string' && n.trim()) await criarPrateleira(n.trim());
+  for (const n of Array.isArray(d.prateleiras) ? d.prateleiras : []) await garantirCaminho(nomesDoBackup(n));
   for (const k of Object.keys(conf)) if (typeof d.ajustes?.[k] === typeof conf[k]) conf[k] = d.ajustes[k];
   await salvarConf(); let ja = 0; const faltam = [];
   for (const b of d.livros) { if (!b || typeof b.arquivo !== 'string') continue; const l = livros.find((x) => mesmoArquivo(b, x)); if (l) { await aplicarBackup(b, l); ja++; } else faltam.push(b); }
@@ -388,8 +472,8 @@ async function restaurar(texto) {
 
 const versao = '__VERSAO_APP__';
 function abrirAjustes() {
-  abrirFolha(el('h2', { textContent: 'Ajustes' }), chaveLiga('Ampliar o balão com um toque', 'balao'), chaveLiga('Ampliar o quadro com um toque', 'quadro'), chaveLiga('Ler da direita para a esquerda (mangá)', 'direitaEsquerda'), chaveLiga('Depois do último balão, ir para a próxima página', 'continua'), campoQualidade(), campoPasta(),
-    el('h3', { textContent: 'Backup' }), el('p', { className: 'nota', textContent: 'Guarda prateleiras, favoritos, a página em que você parou e as ordens de balões ajustadas. Os quadrinhos não vão junto.' }),
+  abrirFolha(el('h2', { textContent: 'Ajustes' }), chaveLiga('Ampliar o balão com um toque', 'balao'), chaveLiga('Ampliar o quadro com um toque', 'quadro'), chaveLiga('Ler da direita para a esquerda (mangá)', 'direitaEsquerda'), chaveLiga('Depois do último balão, ir para a próxima página', 'continua'), campoQualidade(), campoPasta(), ...campoReceber(),
+    el('h3', { textContent: 'Backup' }), el('p', { className: 'nota', textContent: 'Guarda pastas, favoritos, a página em que você parou e as ordens de balões ajustadas. Os quadrinhos não vão junto.' }),
     el('div', { className: 'pe' }, bt('Salvar backup', 'contorno', salvarBackup), bt('Restaurar', 'contorno', () => arqBackup.click())),
     el('p', { className: 'nota', textContent: `Versão ${versao}` }),
     el('div', { className: 'pe' }, bt('Ver o tour', 'contorno', () => { folha.close(); tour(); }), bt('Fechar', 'cheio', () => folha.close())));
@@ -425,7 +509,7 @@ async function importar(arquivos, externo) {
     try { toast(`Abrindo ${a.name}…`, true); ultimo = await importarUm(a, ext); ok++; }
     catch (e) { console.error(e); toast(`${a.name}: ${e.name === 'QuotaExceededError' ? 'falta espaço no aparelho' : e.message}`); await new Promise((r) => setTimeout(r, filaImp.length ? 2500 : 0)); ultimo = ok ? ultimo : null; }
   }
-  importando = false; desenhar();
+  importando = false; desenhar(); setTimeout(guardarChegadas, 0);
   if (ok) { toast(ok === 1 ? `${ultimo.titulo} está na sua estante` : `${ok} quadrinhos na sua estante`); if (ok === 1) ler(ultimo); }
 }
 async function importarUm(a, ext) {
@@ -491,7 +575,7 @@ function proximaDe(l) {
   let achou = null;
   const ver = (n) => { const i = n.itens.indexOf(l); if (i >= 0) achou = [n, i]; n.filhas.forEach(ver); }; ver(montarArvore());
   if (!achou) return null;
-  const [n, i] = achou, serie = (t) => chave(t).replace(/\d+/g, '').replace(/[^a-z]+/g, ' ').trim(), solto = n.nome === 'Sem prateleira';
+  const [n, i] = achou, serie = (t) => chave(t).replace(/\d+/g, '').replace(/[^a-z]+/g, ' ').trim(), solto = n.nome === SEM_PASTA;
   return n.itens.slice(i + 1).find((x) => !solto || serie(x.titulo) === serie(l.titulo)) || null; // solto na estante: só se for da mesma série
 }
 function telaFim() {
@@ -504,7 +588,7 @@ async function trocarLivro(x) { clearTimeout(tGrava); await B.gravar('livros', l
 function fecharLeitor() {
   fecharOrdem();
   leitura.fechar(); lendo = null; $('leitor').hidden = true; document.body.style.overflow = ''; $('toast').textContent = '';
-  window.AppAndroid?.tela(false); trava?.release?.().catch(() => {}); trava = null; desenhar();
+  window.AppAndroid?.tela(false); trava?.release?.().catch(() => {}); trava = null; desenhar(); guardarChegadas();
 }
 $('regua').oninput = (e) => { $('contagem').textContent = `${e.target.value} / ${lendo.total}`; };
 /* arrastar a régua sai do modo de cenas */
@@ -580,6 +664,7 @@ addEventListener('popstate', () => {
   if (folha.open) { folha.dataset.volta = 1; folha.close(); return; }
   if (ordem) { fecharOrdem(); marcarVolta(); return; }
   if (lendo) { if (leitura.balao || leitura.quadro) { if (leitura.balao) leitura.fecharBalao(); else leitura.sairQuadro(); marcarVolta(); return; } fecharLeitor(); return; }
+  if (arrumar.ativa) { sairSelecao(true); return; }
   if (caminho.length) { caminho = caminho.slice(0, -1); desenhar(); }
 });
 folha.addEventListener('close', () => { fichaAtual = null; excluindo = null; if (folha.dataset.volta) delete folha.dataset.volta; else if (voltas) { ignorar(); } });

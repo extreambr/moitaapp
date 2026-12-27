@@ -119,3 +119,21 @@ dialog label:not(.troca){display:block;font-weight:600;margin:14px 0 0}dialog la
 .estrela{position:absolute;left:4px;top:4px;width:28px;height:28px;border-radius:50%;background:#111216;display:grid;place-items:center}.estrela svg{width:18px;height:18px;fill:var(--sol);stroke:var(--sol)}
 .selo.lido{background:var(--sol);color:#111}
 .ordemBalao.trocou{border:3px solid var(--ciano)}.ordemBalao.trocou b{background:var(--ciano);color:#00141d}
+#conteudo:focus{outline:none}
+
+/* selecionar e arrastar na estante */
+.gibi[data-id]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.marca{display:none;position:absolute;right:6px;top:6px;width:30px;height:30px;border-radius:50%;border:3px solid #fff;background:#0007;box-shadow:0 0 0 1px #0006}
+.selecionando .marca{display:block}.sel .marca{background:var(--magenta) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.500 5 5 9-11'/%3E%3C/svg%3E") center/20px no-repeat}
+.sel .capa{outline:4px solid var(--magenta);outline-offset:-4px}.selecionando .rotulo button{visibility:hidden}
+.selecionando #estante{padding-bottom:calc(130px + var(--baixo))}
+#barraSel{position:fixed;z-index:4;left:0;right:0;top:0;background:#111216;color:#fff;display:flex;align-items:center;gap:4px;padding:calc(8px + var(--cima)) 8px 8px}#barraSel span{flex:1;font-weight:600}#barraSel button:last-child{text-decoration:underline;text-underline-offset:4px}
+#peSel{position:fixed;z-index:4;left:0;right:0;bottom:0;background:#111216;color:#fff;display:flex;align-items:center;gap:12px;padding:10px 14px calc(10px + var(--baixo))}#peSel span{flex:1;font-size:15px;line-height:1.25}#peSel .cheio{background:var(--sol);color:#111;flex:none}#peSel .cheio:disabled{opacity:.4}
+.arrastando,.arrastando *{cursor:grabbing!important}.arrastando #peSel{visibility:hidden}
+.fantasma{position:fixed;z-index:12;left:0;top:0;width:68px;height:102px;background:var(--fio) center/cover;box-shadow:0 8px 24px #000a,0 0 0 3px #fff;pointer-events:none;will-change:transform}.fantasma b{position:absolute;right:-12px;top:-12px;min-width:30px;height:30px;border-radius:15px;background:var(--magenta);color:#fff;border:3px solid #fff;display:grid;place-items:center;font-size:15px;padding:0 5px}
+.bandeja{position:fixed;z-index:11;left:0;right:0;bottom:0;max-height:46vh;overflow:auto;background:#111216;color:#fff;border-top:6px solid var(--sol);padding:12px 14px calc(18px + var(--baixo))}.bandeja p{margin:0 0 10px;font-weight:600;line-height:1.25}
+.pecas{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}.peca{min-height:58px;padding:8px 12px;border:2px solid #fff6;border-radius:4px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:600;line-height:1.15;overflow-wrap:anywhere}.peca small{font-size:15px;opacity:.8;flex:none}.peca.nova{border-style:dashed}.peca.volta{border-color:transparent;background:#fff2}
+.peca.alvo{background:var(--sol);color:#111;border-color:var(--sol)}.arrastando #estante .alvo{outline:4px solid var(--magenta);outline-offset:-2px;background:#d6006c22}
+.pastaVazia{margin:0 16px;padding:18px 14px;border:2px dashed var(--fio);border-radius:4px;color:var(--meio)}.cabPasta .editarPasta{text-decoration:underline;text-underline-offset:4px;margin:2px 0 0}
+.destinos li button:first-child{flex:1}.ordem small{font-weight:500;color:var(--meio)}
+#toast button{min-height:0;padding:0 0 0 14px;text-decoration:underline;text-underline-offset:4px;color:var(--sol)}

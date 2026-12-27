@@ -26,6 +26,8 @@
   </div>
   <p id="avisoRede" hidden></p>
   <main id="estante"></main>
+  <div id="barraSel" hidden><button id="selSair" aria-label="Sair da seleção"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button><span id="selQuantos" role="status"></span><button id="selTodos">Selecionar tudo</button></div>
+  <div id="peSel" hidden><span>Segure uma capa e arraste, ou</span><button id="selMover" class="cheio">Mover para…</button></div>
   <label id="adicionar" class="cheio"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Abrir arquivo<input type="file" id="arquivo" multiple aria-label="Abrir PDF, CBR ou CBZ"></label>
 </div>
 
@@ -36,7 +38,7 @@
   <div id="ordem" hidden><div id="ordemPagina"></div><div class="ordemPe"><p id="ordemTexto"></p><div class="pe"><button id="ordemAuto" class="contorno">Automática</button><button id="ordemSai" class="contorno">Cancelar</button><button id="ordemSalva" class="cheio">Salvar</button></div></div></div>
 </div>
 
-<dialog id="folha"><div id="conteudo"></div></dialog>
+<dialog id="folha"><div id="conteudo" tabindex="-1"></div></dialog>
 <div id="toast" role="status"></div>
 <script src="config.js"></script>
 <script type="module" src="app.js"></script>

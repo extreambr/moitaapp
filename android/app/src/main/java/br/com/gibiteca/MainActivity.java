@@ -1,6 +1,7 @@
 package br.com.gibiteca;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
@@ -8,12 +9,14 @@ import android.content.SharedPreferences;
 import android.content.UriPermission;
 import android.database.Cursor;
 import android.net.Uri;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.util.Base64;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
@@ -39,9 +42,14 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /** Casca do app: mostra o leitor (assets/app) e entrega a ele os arquivos abertos em outros apps. */
 public class MainActivity extends Activity {
@@ -91,7 +99,13 @@ public class MainActivity extends Activity {
     public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
 
     @Override
-    protected void onDestroy() { web.destroy(); super.onDestroy(); }
+    protected void onDestroy() { sumir(); web.destroy(); super.onDestroy(); }
+
+    @Override
+    protected void onStart() { super.onStart(); aparecer(); }
+
+    @Override
+    protected void onStop() { sumir(); super.onStop(); }
 
     /* ---------- páginas do app ---------- */
     private class Cliente extends WebViewClient {
@@ -338,6 +352,82 @@ public class MainActivity extends Activity {
     private void avisoDoEnvio(String t) { chamar("window.envioAviso&&envioAviso(" + JSONObject.quote(t) + ")"); }
     private void fimDoEnvio(boolean ok, String t) { chamar("window.envioFim&&envioFim(" + ok + "," + JSONObject.quote(t) + ")"); }
 
+    /* ---------- receber de outro Gibimania: só com a opção ligada e o app aberto ---------- */
+    private Receptor receptor;
+    private WifiManager.MulticastLock escuta;
+    private AlertDialog pergunta;
+
+    private SharedPreferences rede() { return getSharedPreferences("receber", MODE_PRIVATE); }
+
+    private String identidade() {
+        String id = rede().getString("id", null);
+        if (id == null) { id = UUID.randomUUID().toString(); rede().edit().putString("id", id).apply(); }
+        return id;
+    }
+    private static String nomeDoAparelho() {
+        String m = Build.MANUFACTURER, n = Build.MODEL;
+        return n.toLowerCase(Locale.ROOT).startsWith(m.toLowerCase(Locale.ROOT)) ? n : m.substring(0, 1).toUpperCase(Locale.ROOT) + m.substring(1) + " " + n;
+    }
+
+    private void aparecer() {
+        if (receptor != null || !rede().getBoolean("ligado", false)) return;
+        try {
+            receptor = new Receptor(identidade(), nomeDoAparelho(), Vizinho.PORTA, new Entrada());
+            WifiManager w = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+            if (w != null) { escuta = w.createMulticastLock("gibimania"); escuta.setReferenceCounted(false); escuta.acquire(); } // sem isto o Wi-Fi descarta a procura
+        } catch (IOException | RuntimeException e) { sumir(); avisar("Não consegui ficar visível para outros dispositivos"); }
+    }
+
+    private void sumir() {
+        if (receptor != null) { receptor.desligar(); receptor = null; }
+        if (escuta != null) { if (escuta.isHeld()) escuta.release(); escuta = null; }
+        if (pergunta != null) { pergunta.dismiss(); pergunta = null; }
+    }
+
+    private class Entrada implements Receptor.Dono {
+        @Override
+        public String pedir(final String nome) {
+            final String[] r = {null};
+            final CountDownLatch feito = new CountDownLatch(1);
+            runOnUiThread(() -> {
+                if (isFinishing() || receptor == null) { feito.countDown(); return; }
+                pergunta = new AlertDialog.Builder(MainActivity.this).setTitle("Vincular dispositivo?")
+                    .setMessage(nome + " quer enviar quadrinhos para este aparelho. Aceitando, ele não precisa perguntar de novo.")
+                    .setPositiveButton("Aceitar", (d, b) -> r[0] = UUID.randomUUID().toString() + UUID.randomUUID())
+                    .setNegativeButton("Recusar", (d, b) -> r[0] = "")
+                    .setOnDismissListener((d) -> feito.countDown()).create();
+                pergunta.setCanceledOnTouchOutside(false);
+                pergunta.show();
+            });
+            try { if (!feito.await(60, TimeUnit.SECONDS)) runOnUiThread(() -> { if (pergunta != null) pergunta.dismiss(); }); }
+            catch (InterruptedException e) { return null; }
+            final String chave = r[0];
+            if (chave != null && !chave.isEmpty()) synchronized (MainActivity.this) {
+                Set<String> s = new HashSet<>(rede().getStringSet("vinculados", new HashSet<String>()));
+                s.add(chave);
+                rede().edit().putStringSet("vinculados", s).apply();
+            }
+            return chave;
+        }
+
+        @Override
+        public boolean confere(String chave) { return rede().getStringSet("vinculados", new HashSet<String>()).contains(chave); }
+
+        @Override
+        public File novoArquivo() { synchronized (MainActivity.this) { return new File(MainActivity.this.pasta(), String.valueOf(++contador)); } }
+
+        @Override
+        public void andamento(String nome, int porcento) {
+            runOnUiThread(() -> web.setKeepScreenOn(porcento >= 0 && porcento < 100));
+            chamar("window.recebendo&&recebendo(" + JSONObject.quote(nome) + "," + porcento + ")");
+        }
+
+        @Override
+        public void chegou(File f, String nome) {
+            chamar("window.chegouQuadrinho&&chegouQuadrinho(" + JSONObject.quote(nome) + "," + JSONObject.quote(f.getName()) + ")");
+        }
+    }
+
     /* ---------- o que o app web chama ---------- */
     private class Ponte {
         @JavascriptInterface
@@ -393,13 +483,28 @@ public class MainActivity extends Activity {
             });
         }
 
-        /* ----- enviar para um iPad com o Gibimania aberto, na mesma rede ----- */
+        @JavascriptInterface
+        public boolean recebeLigado() { return rede().getBoolean("ligado", false); }
+
+        @JavascriptInterface
+        public void ligarRecebe(boolean sim) {
+            rede().edit().putBoolean("ligado", sim).apply();
+            runOnUiThread(() -> { if (sim) aparecer(); else sumir(); });
+        }
+
+        @JavascriptInterface
+        public String meuNome() { return nomeDoAparelho(); }
+
+        @JavascriptInterface
+        public void soltarRecebido(String id) { if (id != null && id.matches("\\d+")) new File(MainActivity.this.pasta(), id).delete(); }
+
+        /* ----- enviar para outro Gibimania (Android ou iPad) aberto na mesma rede ----- */
         @JavascriptInterface
         public void procurarAparelhos() {
             new Thread(() -> {
                 JSONArray l = new JSONArray();
                 try {
-                    for (Vizinho.Aparelho a : Vizinho.procurar(Vizinho.PORTA, 2000))
+                    for (Vizinho.Aparelho a : Vizinho.procurar(Vizinho.PORTA, 2000)) if (!a.id.equals(identidade())) // não mostra este mesmo aparelho
                         l.put(new JSONObject().put("id", a.id).put("nome", a.nome).put("ip", a.ip).put("porta", a.porta));
                 } catch (IOException | org.json.JSONException e) { /* lista vazia */ }
                 chamar("window.aparelhosAchados&&aparelhosAchados(" + l + ")");
@@ -427,8 +532,8 @@ public class MainActivity extends Activity {
                     for (int vez = 0; ; vez++) {
                         String chave = v.getString(id, null);
                         if (chave == null) {
-                            avisoDoEnvio("Toque em \"Aceitar\" no iPad…");
-                            chave = Vizinho.parear(ip, porta, Build.MANUFACTURER + " " + Build.MODEL);
+                            avisoDoEnvio("Toque em \"Aceitar\" no outro dispositivo…");
+                            chave = Vizinho.parear(ip, porta, nomeDoAparelho());
                             v.edit().putString(id, chave).apply();
                         }
                         final int[] ultimo = {-1};
@@ -437,16 +542,16 @@ public class MainActivity extends Activity {
                                 int pc = (int) (feito * 100 / Math.max(total, 1));
                                 if (pc != ultimo[0]) { ultimo[0] = pc; avisoDoEnvio("Enviando… " + pc + "%"); }
                             });
-                            fimDoEnvio(true, "Enviado para o iPad");
+                            fimDoEnvio(true, "Enviado");
                             break;
                         } catch (Vizinho.Recusa r) {
                             if (r.codigo != 403 || vez > 0) throw r;
-                            v.edit().remove(id).apply(); // vínculo desfeito no iPad: pede de novo
+                            v.edit().remove(id).apply(); // vínculo desfeito no outro aparelho: pede de novo
                         }
                     }
                 } catch (Vizinho.Recusa r) {
-                    fimDoEnvio(false, r.codigo == 403 ? "O iPad recusou" : r.codigo == 408 ? "Ninguém tocou em Aceitar no iPad" : "O iPad não recebeu: " + r.getMessage());
-                } catch (IOException e) { fimDoEnvio(false, "A conexão caiu. Deixe o Gibimania aberto no iPad e tente de novo."); }
+                    fimDoEnvio(false, r.codigo == 403 ? "O outro dispositivo recusou" : r.codigo == 408 ? "Ninguém tocou em Aceitar no outro dispositivo" : "O outro dispositivo não recebeu: " + r.getMessage());
+                } catch (IOException e) { fimDoEnvio(false, "A conexão caiu. Deixe o Gibimania aberto no outro dispositivo e tente de novo."); }
                 finally {
                     arquivoDoEnvio().delete(); enviando = false;
                     runOnUiThread(() -> getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON));
@@ -459,6 +564,9 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void recebido() { runOnUiThread(() -> { for (String id : entregues) new File(pasta(), id).delete(); entregues.clear(); }); }
+
+        @JavascriptInterface
+        public void vibrar() { runOnUiThread(() -> web.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)); }
 
         @JavascriptInterface
         public void manterAcesa(boolean sim) { runOnUiThread(() -> web.setKeepScreenOn(sim)); } // enquanto prepara um quadrinho

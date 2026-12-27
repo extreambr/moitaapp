@@ -149,7 +149,7 @@ export class Leitura {
   }
   async toque(x, y) {
     const vez = this.vez, p = this.atual, b = this.balao?.getBoundingClientRect(), tinha = Boolean(b);
-    if (b && x >= b.left && x <= b.right && y >= b.top && y <= b.bottom) return this.fecharBalao(); // tocou no balão ampliado
+    if (b && this.noDesenho(x - b.left, y - b.top)) return this.fecharBalao(); // tocou no balão ampliado
     if (tinha && this.seq?.p === p) { // tocou fora: no terço de onde a leitura vem, volta um balão; no resto, avança
       const R = this.raiz.getBoundingClientRect(), f = (x - R.left) / R.width; return this.seguinte(vez, (this.dir > 0 ? f : 1 - f) < 1 / 3 ? -1 : 1);
     }
@@ -171,6 +171,15 @@ export class Leitura {
     if (this.quadro) this.sairQuadro(); else this.aoTocar();
   }
 
+  // O balão tem cantos vazios em volta (ainda mais os emendados): só conta o desenho dele, com uma folga para o dedo
+  noDesenho(x, y) {
+    const { b, borda, escala } = this.formato, folga = 6;
+    for (const [dx, dy] of [[0, 0], [folga, 0], [-folga, 0], [0, folga], [0, -folga]]) {
+      const i = Math.floor((x + dx) / escala) - borda, j = Math.floor((y + dy) / escala) - borda;
+      if (i >= 0 && j >= 0 && i < b.w && j < b.h && b.mascara[j * b.w + i]) return true;
+    }
+    return false;
+  }
   abrirBalao(p, o) {
     this.fecharBalao(); this.mostrarBalao(p.tela, { width: p.aw, height: p.ah }, o, p.tela.getBoundingClientRect());
     this.seq = { p, o };
@@ -323,7 +332,7 @@ export class Leitura {
     const ox = r.left - R.left + (b.x - borda) * naTela, oy = r.top - R.top + (b.y - borda) * naTela;
     const px = encaixe(ox + lw / 2, fw, W, b.texto.x, tw), py = encaixe(oy + lh / 2, fh, H, b.texto.y, th);
     Object.assign(c.style, { width: `${fw}px`, height: `${fh}px`, left: `${px}px`, top: `${py}px`, transformOrigin: '0 0' });
-    this.raiz.append(c); this.balao = c; this.raiz.classList.add('com-balao');
+    this.raiz.append(c); this.balao = c; this.formato = { b, borda, escala: naTela * amplia }; this.raiz.classList.add('com-balao');
     if (!reduz()) c.animate([{ transform: `translate(${ox - px}px,${oy - py}px) scale(${1 / amplia})` }, { transform: 'none' }], { duration: 170, easing: 'cubic-bezier(.2,.8,.3,1)' });
   }
   fecharBalao() { this.seq = null; if (!this.balao) return; this.balao.remove(); this.balao = null; this.raiz.classList.remove('com-balao'); }
