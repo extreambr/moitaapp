@@ -90,9 +90,9 @@ function montarArvore() {
     }
   })(null, raiz);
   const doSite = [];
-  if (conf.externa) for (const p of catalogo.prateleiras) {
+  for (const p of catalogo.prateleiras) { // só "No aparelho": as mesmas pastas do site, com o que já foi baixado
     const it = [];
-    for (const x of p.itens) { const b = baixado(x); if (b && conf.interna && usados.has(b.id)) continue; if (b) usados.add(b.id); it.push(b || x); }
+    for (const x of p.itens) { const b = baixado(x); if (b && conf.interna && usados.has(b.id)) continue; if (b) usados.add(b.id); if (b || conf.externa) it.push(b || x); }
     doSite.push([p, it]);
   }
   const soltos = conf.interna ? porTitulo(livros.filter((l) => !usados.has(l.id))) : [];

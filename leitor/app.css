@@ -47,7 +47,7 @@ section h2 small{font:500 15px Barlow,sans-serif;color:var(--meio);margin-left:6
 .capa .trilho{position:absolute;inset:auto 0 0;height:5px;background:#0008}.capa .trilho i{background:var(--sol)}
 .selo{position:absolute;right:0;bottom:0;background:#111216;color:#fff;font:600 13px/1 Barlow,sans-serif;padding:5px 6px}
 .rotulo{display:flex;align-items:flex-start;margin-bottom:12px}
-.rotulo span{flex:1;font-size:14px;line-height:1.2;font-weight:500;padding-top:8px;height:45px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rotulo span{flex:1;font-size:14px;line-height:1.2;font-weight:500;margin-top:8px;height:34px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .rotulo button{padding:0;width:32px;min-height:44px;display:grid;place-items:center;margin-right:-8px;color:var(--meio)}
 .vazio{padding:32px 16px;max-width:34rem}.vazio h2{font-size:32px;padding:0 0 10px}.vazio p{margin:0 0 12px}
 
