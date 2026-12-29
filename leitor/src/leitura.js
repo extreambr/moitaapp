@@ -190,11 +190,22 @@ export class Leitura {
     if (vez !== this.vez || this.seq !== s || p !== this.atual || !p.tela) return;
     let k = p.lista.findIndex((b) => mesmoBalao(b, s.o));
     if (k < 0) { this.acrescentar(p, s.o); k = p.lista.indexOf(s.o); } // aberto pelo toque, mas fora da lista: entra nela
-    if (p.lista[k + n]) { this.largarCena(p, p.lista[k + n]); return this.abrirBalao(p, p.lista[k + n]); }
+    if (p.lista[k + n]) { return this.irBalao(p, p.lista[k + n]); }
     this.fecharBalao(); // era o último: só tira o zoom
     const pag = this.i + n; if (!this.continua || pag < 0) return;
     if (pag >= this.livro.total) { this.aoFim?.(n); return; }
     this.soltarQuadro(); this.entrada = n; this.virar(n);
+  }
+  /** Vai para outro balão da leitura, levando a página junto quando ela está ampliada. */
+  irBalao(p, b) {
+    const t = p.tela, de = t.style.transform; this.largarCena(p, b);
+    if (!this.quadro && this.z.s > 1.01) { // o balão no meio da tela, até onde a página alcança
+      const m = this.medidas(t), s = this.z.s;
+      this.z.x = (0.5 - (b.x + b.texto.x + b.texto.w / 2) / p.aw) * m.w * s; this.z.y = (0.5 - (b.y + b.texto.y + b.texto.h / 2) / p.ah) * m.h * s;
+      clearTimeout(this.fimDesliza); t.style.transition = ''; this.pintar();
+    }
+    this.abrirBalao(p, b); // mede a página já no lugar novo; o deslize é só o desenho
+    if (de !== t.style.transform && !reduz()) t.animate([{ transform: de }, { transform: t.style.transform }], { duration: 220, easing: 'cubic-bezier(.2,.8,.3,1)' });
   }
   // o balão é de outra cena: a que estava em destaque se fecha e a página volta, na hora (o balão é posicionado sobre ela)
   largarCena(p, b) {
@@ -209,7 +220,7 @@ export class Leitura {
   async entrar() { // leitura contínua: abre o primeiro balão da página nova (ou o último, se está voltando)
     const n = this.entrada, p = this.atual, vez = this.vez; this.entrada = 0; if (!n || !p) return;
     const vale = () => vez === this.vez && p === this.atual && !this.balao, espera = await this.avisando(p.baloes, vale), l = p.lista || espera;
-    if (vale() && p.tela && l.length) this.abrirBalao(p, n > 0 ? l[0] : l.at(-1));
+    if (vale() && p.tela && l.length) this.irBalao(p, n > 0 ? l[0] : l.at(-1));
   }
 
   /* ---------- quadros e balões de cada página ---------- */
