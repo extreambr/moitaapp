@@ -504,8 +504,44 @@ function abrirAjustes() {
     el('h3', { textContent: 'Backup' }), el('p', { className: 'nota', textContent: 'Guarda pastas, favoritos, a página em que você parou e as ordens de balões ajustadas. Os quadrinhos não vão junto.' }),
     el('div', { className: 'pe' }, bt('Salvar backup', 'contorno', salvarBackup), bt('Restaurar', 'contorno', () => (window.AppAndroid?.escolherBackup ? window.AppAndroid.escolherBackup() : arqBackup.click()))),
     el('p', { className: 'nota', textContent: `Versão ${versao}` }),
+    temAtualizacao ? el('div', { className: 'pe' }, bt('Procurar atualização', 'contorno', () => procurarAtualizacao(true))) : null,
     el('div', { className: 'pe' }, bt('Ver o tour', 'contorno', () => { folha.close(); tour(); }), bt('Fechar', 'cheio', () => folha.close())));
 }
+
+/* ---------- atualização do app (Android) ---------- */
+const temAtualizacao = Boolean(window.AppAndroid?.procurarAtualizacao);
+const maisNova = (a, b) => { const [x, y] = [a, b].map((v) => String(v).split('.').map(Number)); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+let pedida = false, procurou = 0, tNova, atu = null; // atu: { v, estado: elemento do texto, pe }
+function procurarAtualizacao(pediu) {
+  if (!temAtualizacao) return;
+  pedida = Boolean(pediu); procurou = Date.now(); if (pedida) toast('Procurando atualização…', true); window.AppAndroid.procurarAtualizacao();
+}
+function telaAtualizacao(v) {
+  const estado = el('p', { className: 'aviso' }), pe = el('div', { className: 'pe' }); estado.hidden = true; atu = { v, estado, pe };
+  abrirFolha(el('h2', { textContent: 'Atualização disponível' }), el('p', { textContent: `Versão ${v.versao} (${(v.tamanho / 1048576).toFixed(1).replace('.', ',')} MB). A sua é a ${versao}.` }),
+    v.notas ? el('p', { textContent: v.notas }) : null, el('p', { className: 'nota', textContent: 'Sua biblioteca continua no aparelho. O app fecha no fim da instalação e é só abrir de novo.' }), estado, pe);
+  pe.append(bt('Agora não', 'contorno', () => folha.close()), bt('Baixar e instalar', 'cheio', baixarAtualizacao));
+}
+// não interrompe a leitura nem outra janela aberta: espera a estante ficar livre
+function oferecerAtualizacao(v) {
+  clearTimeout(tNova); if (lendo || importando || folha.open || $('tour') || document.hidden) { tNova = setTimeout(oferecerAtualizacao, 1500, v); return; }
+  telaAtualizacao(v);
+}
+function fase(texto, ...botoes) { if (!atu?.estado.isConnected) return false; atu.estado.hidden = false; atu.estado.textContent = texto; atu.pe.replaceChildren(...botoes); return true; }
+const depois = (t = 'Fechar') => bt(t, 'contorno', () => folha.close());
+function baixarAtualizacao() { fase('Baixando…', depois('Continuar usando o app')); window.AppAndroid.baixarAtualizacao(); }
+const instalarAtualizacao = () => { fase('Preparando a instalação…', depois()); window.AppAndroid.instalarAtualizacao(); };
+window.atualizacao = (estado, x) => {
+  if (estado === 'achou') {
+    if (maisNova(x.versao, versao)) { toast(''); if (pedida) telaAtualizacao(x); else oferecerAtualizacao(x); } else if (pedida) toast('Você já está com a versão mais nova');
+  } else if (estado === 'erro') { if (pedida) toast('Não consegui procurar. Confira a internet e tente de novo.'); }
+  else if (estado === 'baixando') fase(`Baixando… ${x}%`, depois('Continuar usando o app'));
+  else if (estado === 'pronta') { if (atu?.estado.isConnected && folha.open) instalarAtualizacao(); else toast('Atualização baixada. Para instalar, abra Ajustes e toque em "Procurar atualização".'); }
+  else if (estado === 'confirmar') fase('Confirme a instalação na tela do Android.', depois(), bt('Tentar de novo', 'cheio', instalarAtualizacao));
+  else if (estado === 'semPermissao') fase('O Android só instala se você permitir que o Gibimania instale apps.', depois('Agora não'), bt('Permitir', 'cheio', instalarAtualizacao));
+  else { const t = estado === 'erroBaixar' ? 'O download não terminou. Confira a internet e tente de novo.' : 'Não consegui instalar a atualização.'; if (!fase(t, depois(), bt('Tentar de novo', 'cheio', baixarAtualizacao))) toast(t); }
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden && procurou && Date.now() - procurou > 6 * 3600e3) procurarAtualizacao(); }); // app que ficou aberto em segundo plano
 
 /* ---------- importar ---------- */
 // Item sem capa no site: se o admin estiver logado neste navegador, a primeira página vira a capa do site.
@@ -759,6 +795,7 @@ const guarda = await B.abrirBanco();
   desenhar();
   await exemplo().catch(console.error); $('toast').textContent = '';
   if (!(await B.lerConfig('tour')) && !lendo && !importando) tour();
+  procurarAtualizacao();
   if (!guarda) toast('O navegador bloqueou o armazenamento: o que você abrir some ao fechar.');
   await atualizar();
   if (!noApp && !window.GIBITECA?.demo && 'serviceWorker' in navigator && isSecureContext) {

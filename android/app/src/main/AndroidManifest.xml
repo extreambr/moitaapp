@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- para ouvir outro Gibimania procurando na rede Wi-Fi -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- para instalar a atualização que a pessoa aceitou baixar -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application android:label="Gibimania" android:icon="@mipmap/icone" android:theme="@style/App"
         android:allowBackup="false" android:largeHeap="true" android:usesCleartextTraffic="true">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
@@ -35,5 +37,6 @@
                 <data android:mimeType="application/*" />
             </intent-filter>
         </activity>
+        <receiver android:name=".Instalacao" android:exported="false" />
     </application>
 </manifest>

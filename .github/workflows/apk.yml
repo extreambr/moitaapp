@@ -40,3 +40,5 @@ jobs:
         run: |
           gh release view apk-latest >/dev/null 2>&1 || gh release create apk-latest --title "Gibimania (última versão)" --notes "Instale o Gibimania.apk no Android."
           gh release upload apk-latest Gibimania.apk --clobber
+          node scripts/versao-apk.js Gibimania.apk > versao.json # por último: é o que avisa os aparelhos
+          gh release upload apk-latest versao.json --clobber

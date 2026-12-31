@@ -15,6 +15,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.util.Base64;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
@@ -55,7 +56,7 @@ import java.util.concurrent.TimeUnit;
 public class MainActivity extends Activity {
     // Endereço interno: nunca vai à rede, é respondido por shouldInterceptRequest.
     private static final String HOST = "app.gibiteca.local";
-    private static final int ESCOLHER = 1, MUDAR_PASTA = 2, SALVAR = 3;
+    private static final int ESCOLHER = 1, MUDAR_PASTA = 2, SALVAR = 3, LIBERAR = 4;
     private static final String ARMAZENAMENTO = "com.android.externalstorage.documents";
     private static final Map<String, String> TIPOS = new HashMap<>();
     static {
@@ -175,6 +176,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int pedido, int resultado, Intent d) {
         super.onActivityResult(pedido, resultado, d);
+        if (pedido == LIBERAR) { if (getPackageManager().canRequestPackageInstalls()) instalar(); else atualizacao("semPermissao"); return; }
         if (pedido == SALVAR) { gravarTexto(resultado == RESULT_OK && d != null ? d.getData() : null); return; }
         if (pedido == MUDAR_PASTA) {
             Uri t = resultado == RESULT_OK && d != null ? d.getData() : null;
@@ -351,6 +353,19 @@ public class MainActivity extends Activity {
     private void chamar(String js) { runOnUiThread(() -> web.evaluateJavascript(js, null)); }
     private void avisoDoEnvio(String t) { chamar("window.envioAviso&&envioAviso(" + JSONObject.quote(t) + ")"); }
     private void fimDoEnvio(boolean ok, String t) { chamar("window.envioFim&&envioFim(" + ok + "," + JSONObject.quote(t) + ")"); }
+
+    /* ---------- atualização do app ---------- */
+    private volatile Atualizador.Nova nova;
+    private volatile boolean baixando;
+    private File apkNovo() { return new File(getCacheDir(), "Gibimania.apk"); }
+    private void atualizacao(String estado) { chamar("window.atualizacao&&atualizacao('" + estado + "')"); }
+
+    private void instalar() {
+        new Thread(() -> {
+            try { atualizacao("confirmar"); Instalacao.pedir(this, apkNovo()); }
+            catch (IOException | RuntimeException e) { atualizacao("erroInstalar"); }
+        }).start();
+    }
 
     /* ---------- receber de outro Gibimania: só com a opção ligada e o app aberto ---------- */
     private Receptor receptor;
@@ -557,6 +572,37 @@ public class MainActivity extends Activity {
                     runOnUiThread(() -> getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON));
                 }
             }).start();
+        }
+
+        @JavascriptInterface
+        public void procurarAtualizacao() {
+            new Thread(() -> {
+                try { nova = Atualizador.buscar(Atualizador.ORIGEM); chamar("window.atualizacao&&atualizacao('achou'," + nova.json + ")"); }
+                catch (IOException | RuntimeException e) { atualizacao("erro"); }
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void baixarAtualizacao() {
+            final Atualizador.Nova v = nova;
+            if (v == null) { atualizacao("erroBaixar"); return; }
+            synchronized (MainActivity.this) { if (baixando) return; baixando = true; }
+            new Thread(() -> {
+                String r = "pronta";
+                try { Atualizador.baixar(Atualizador.ORIGEM, v, apkNovo(), (pc) -> chamar("window.atualizacao&&atualizacao('baixando'," + pc + ")")); }
+                catch (IOException | RuntimeException e) { r = "erroBaixar"; }
+                baixando = false; atualizacao(r);
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void instalarAtualizacao() {
+            runOnUiThread(() -> {
+                if (getPackageManager().canRequestPackageInstalls()) { instalar(); return; }
+                avisar("Ative a permissão para o Gibimania e volte");
+                try { startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())), LIBERAR); }
+                catch (ActivityNotFoundException e) { instalar(); }
+            });
         }
 
         @JavascriptInterface
