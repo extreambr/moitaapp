@@ -738,7 +738,7 @@ function ignorar() { aIgnorar++; history.back(); }
 /* ---------- filtros e início ---------- */
 const filtro = (k, outro) => () => tentar(async () => { conf[k] = !conf[k]; if (!conf[k] && !conf[outro]) conf[outro] = true; desenhar(); await salvarConf(); });
 $('fInterna').onclick = filtro('interna', 'externa'); $('fExterna').onclick = filtro('externa', 'interna');
-$('busca').oninput = desenhar; $('organizar').onclick = organizar; $('ajustes').onclick = abrirAjustes;
+$('rodape').textContent = `Versão ${versao}`; $('busca').oninput = desenhar; $('organizar').onclick = organizar; $('ajustes').onclick = abrirAjustes;
 $('abrirBusca').onclick = (e) => { const f = $('faixaBusca'); f.hidden = !f.hidden; e.currentTarget.setAttribute('aria-expanded', !f.hidden); if (f.hidden) { $('busca').value = ''; desenhar(); } else $('busca').focus(); };
 async function atualizar() { await sincronizar(); desenhar(); }
 setInterval(() => { if (document.visibilityState === 'visible' && conf.externa && !lendo && !folha.open && !importando) { const v = catalogo.atualizadoEm; sincronizar().then(() => { if (v !== catalogo.atualizadoEm && !lendo && !folha.open) desenhar(); }); } }, 30000); // mudanças do admin chegam sozinhas

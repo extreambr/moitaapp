@@ -18,7 +18,8 @@ header{position:relative;justify-content:flex-end;min-height:calc(106px + var(--
 #organizar{margin-left:auto;padding:0 4px;text-decoration:underline;text-underline-offset:4px}
 #avisoRede{margin:10px 16px 0;color:var(--meio)}
 #avisoRede button{padding:0;text-decoration:underline;color:var(--tinta)}
-#estante{padding-bottom:calc(110px + var(--baixo));max-width:1200px;margin:auto}
+#estante{padding-bottom:28px;max-width:1200px;margin:auto;min-height:calc(100vh - 380px)}
+#rodape{text-align:center;color:var(--meio);font-size:14px;padding:0 16px calc(96px + var(--baixo))}
 
 #continuar{display:flex;gap:16px;align-items:end;width:100%;background:var(--ciano);color:#00141d;padding:16px 16px 0;margin-top:14px}
 #continuar .capa{width:92px;margin-bottom:-12px;flex:none;box-shadow:0 2px 0 #00141d}
